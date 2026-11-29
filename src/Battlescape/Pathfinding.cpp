@@ -413,7 +413,7 @@ PathfindingStep Pathfinding::getTUCost(Position startPosition, int direction, co
 	int firePenaltyCost = 0;
 	if (unit->getFaction() != FACTION_PLAYER &&
 		unit->avoidsFire() &&
-		unit->getStatus() != STATUS_PANICKING) // panicking units run blindly, firewalls don't steer them
+		!(Mod::FIRE_STOP_ON_IGNITE && unit->getStatus() == STATUS_PANICKING)) // with firewalls on, panicking units run blindly
 	{
 		for (int i = 0; i < numberOfParts; ++i)
 		{
