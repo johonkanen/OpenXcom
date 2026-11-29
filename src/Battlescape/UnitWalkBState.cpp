@@ -213,6 +213,9 @@ void UnitWalkBState::think()
 				}
 			}
 
+			// stepping onto a burning tile can set the unit alight (fireIgniteOnEnter)
+			const bool caughtFire = !_falling && _unit->catchFireFromTerrain(_parent->getSave());
+
 			if (_unit->getFaction() != FACTION_PLAYER)
 			{
 				_unit->setVisible(false);
@@ -231,6 +234,11 @@ void UnitWalkBState::think()
 				return;
 			}
 			if (unitSpotted)
+			{
+				return cancelCurentMove();
+			}
+			// catching fire stops the move, except for panicking units running blindly
+			if (caughtFire && Mod::FIRE_STOP_ON_IGNITE && _parent->getPanicHandled())
 			{
 				return cancelCurentMove();
 			}

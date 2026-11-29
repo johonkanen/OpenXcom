@@ -446,6 +446,16 @@ public:
 	static int DAMAGE_RANGE;
 	static int EXPLOSIVE_DAMAGE_RANGE;
 	static int FIRE_DAMAGE_RANGE[2];
+	// Fire tuning. Defaults reproduce stock behaviour.
+	static int FIRE_IGNITE_CHANCE;        // % x armor fire modifier to catch fire when standing in fire at round start
+	static int FIRE_IGNITE_ON_ENTER;      // % to catch fire when stepping into a burning tile (0 = off)
+	static bool FIRE_STOP_ON_IGNITE;      // stop movement when a unit catches fire by stepping into fire
+	static int FIRE_MIN_BURN_TURNS;       // minimum burn time whenever a non-immune unit catches fire
+	static int FIRE_AI_PATH_COST;         // extra AI path cost for a burning tile
+	static bool FIRE_AI_PATH_COST_SCALED; // multiply FIRE_AI_PATH_COST by the unit's armor fire modifier
+	static int FIRE_AI_ESCAPE_PENALTY;    // escape-tile score penalty for burning tiles
+	static bool FIRE_AI_AVOID_STANDING;   // AI leaves burning tiles first and never picks them to shoot or ambush from
+	static int FIRE_SPREAD_UP_DIVISOR;    // >0: fire also tries to ignite the tile above with smoke / divisor
 	static std::string DEBRIEF_MUSIC_GOOD;
 	static std::string DEBRIEF_MUSIC_BAD;
 	static int DIFFICULTY_COEFFICIENT[5];
