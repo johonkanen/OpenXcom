@@ -67,7 +67,7 @@ namespace
 
 const uint64_t SEED = 20261129;
 
-enum class Phase { Off, Static, WalkStart, WalkWait, Show, Done };
+enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, Done };
 
 struct Runner
 {
@@ -91,6 +91,12 @@ struct Runner
 	std::vector<std::pair<BattleUnit*, int>> frozenTUs;
 	int waitFrames = 0;
 	Uint32 walkStartTicks = 0;
+	// Cyberdisc death-explosion tests: 0 = killed by standing in fire, 1 = killed by its own burn tick
+	int cyberCase = 0;
+	BattleUnit *cyber = nullptr, *witness = nullptr;
+	int witnessHealthBefore = 0;
+	bool sawExplosion = false;
+	Uint32 cyberStartTicks = 0;
 };
 
 Runner runner;
@@ -671,6 +677,72 @@ void finishWalk(SavedBattleGame *save)
 	if (!w.unitType.empty()) retire(save, w.walker);
 }
 
+bool explosionQueued(BattlescapeState *bs)
+{
+	for (auto *st : bs->getBattleGame()->getStates())
+	{
+		if (st && std::string(typeid(*st).name()).find("ExplosionBState") != std::string::npos) return true;
+	}
+	return false;
+}
+
+const char *cyberName(int n) { return n == 0 ? "cyberdisc_fire_death_in_fire" : "cyberdisc_fire_death_burn_tick"; }
+
+/// Set up a dying Cyberdisc with a Sectoid witness two tiles away.
+/// Case 0: Cyberdisc on burning tiles; the round-start fire damage (as SavedBattleGame::endTurn runs it) kills it.
+/// Case 1: Cyberdisc already burning on clean ground; a real end of turn runs its burn tick, which kills it.
+bool startCyber(BattlescapeState *bs)
+{
+	SavedBattleGame *save = bs->getGame()->getSavedGame()->getSavedBattle();
+	const char *name = cyberName(runner.cyberCase);
+	Position c;
+	if (!findOpenArea(save, 8, 4, c)) { report(name, false, "no open area"); return false; }
+	Position cpos = c + Position(1, 1, 0);
+	runner.cyber = spawn(save, "STR_CYBERDISC_TERRORIST", FACTION_HOSTILE, cpos);
+	runner.witness = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, c + Position(5, 1, 0));
+	runner.witnessHealthBefore = runner.witness->getHealth();
+	runner.sawExplosion = false;
+	runner.cyberStartTicks = SDL_GetTicks();
+	if (runner.cyberCase == 0)
+	{
+		runner.cyber->setHealthForTest(2);
+		for (int x = 0; x < 2; ++x)
+			for (int y = 0; y < 2; ++y)
+				burn(save, cpos + Position(x, y, 0), 5, 12);
+		// the same calls BattlescapeGame::endTurn makes at the start of a round
+		save->prepareNewTurn();
+		bs->getBattleGame()->checkForCasualties(nullptr, BattleActionAttack{ }, false, false);
+	}
+	else
+	{
+		runner.cyber->setHealthForTest(1);
+		runner.cyber->setFire(3);
+		bs->getBattleGame()->requestEndTurn(false);
+	}
+	return true;
+}
+
+/// Called every frame while waiting; returns true when the case is decided.
+bool checkCyber(BattlescapeState *bs)
+{
+	if (explosionQueued(bs)) runner.sawExplosion = true;
+	bool settled = runner.cyber->isOut() && !bs->getBattleGame()->isBusy() && bs->getBattleGame()->getStates().empty();
+	bool timedOut = SDL_GetTicks() - runner.cyberStartTicks > 20000;
+	if (!settled && !timedOut) return false;
+	const char *name = cyberName(runner.cyberCase);
+	int witnessLoss = runner.witnessHealthBefore - runner.witness->getHealth();
+	std::ostringstream d;
+	d << "cyberdisc dead " << runner.cyber->isOut() << ", explosion " << runner.sawExplosion
+	  << ", witness sectoid health " << runner.witnessHealthBefore << "->" << runner.witness->getHealth()
+	  << ", fireTriggersSelfDestruct " << Mod::FIRE_TRIGGERS_SELF_DESTRUCT;
+	if (timedOut && !settled) d << " (timed out)";
+	bool pass = runner.cyber->isOut() && (Mod::FIRE_TRIGGERS_SELF_DESTRUCT
+		? (runner.sawExplosion && witnessLoss > 0)
+		: !runner.sawExplosion); // stock: fire deaths never explode
+	report(name, pass, d.str());
+	return true;
+}
+
 std::string outDir()
 {
 	auto slash = runner.outPath.find_last_of("/\\");
@@ -936,7 +1008,7 @@ void think(BattlescapeState *bs)
 		if (runner.walks.empty()) planWalks(save);
 		if (runner.walkIndex >= runner.walks.size())
 		{
-			finish(bs);
+			runner.phase = Phase::CyberStart;
 			break;
 		}
 		runner.waitFrames = 0;
@@ -958,6 +1030,31 @@ void think(BattlescapeState *bs)
 			report(runner.walks[runner.walkIndex].name, false, "timed out waiting for the walk to finish");
 			++runner.walkIndex;
 			runner.phase = Phase::WalkStart;
+		}
+		break;
+	case Phase::CyberStart:
+		if (bs->getBattleGame()->isBusy() || !bs->getBattleGame()->getStates().empty()) break;
+		if (runner.cyberCase > 1)
+		{
+			finish(bs);
+			break;
+		}
+		if (startCyber(bs))
+			runner.phase = Phase::CyberWait;
+		else
+			++runner.cyberCase;
+		break;
+	case Phase::CyberWait:
+		if (checkCyber(bs))
+		{
+			// the burn-tick case ends the player turn, so it runs last and the test quits from the alien turn
+			if (++runner.cyberCase > 1)
+				finish(bs);
+			else
+			{
+				retire(save, runner.witness);
+				runner.phase = Phase::CyberStart;
+			}
 		}
 		break;
 	default:
