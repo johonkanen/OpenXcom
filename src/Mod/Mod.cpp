@@ -191,6 +191,7 @@ bool Mod::FIRE_AI_PATH_COST_SCALED;
 int Mod::FIRE_AI_ESCAPE_PENALTY;
 bool Mod::FIRE_AI_AVOID_STANDING;
 int Mod::FIRE_SPREAD_UP_DIVISOR;
+int Mod::FIRE_SPREAD_UP_BONUS;
 std::string Mod::DEBRIEF_MUSIC_GOOD;
 std::string Mod::DEBRIEF_MUSIC_BAD;
 int Mod::DIFFICULTY_COEFFICIENT[5];
@@ -272,6 +273,7 @@ void Mod::resetGlobalStatics()
 	FIRE_AI_ESCAPE_PENALTY = 40;
 	FIRE_AI_AVOID_STANDING = false;
 	FIRE_SPREAD_UP_DIVISOR = 0;
+	FIRE_SPREAD_UP_BONUS = 0;
 	DEBRIEF_MUSIC_GOOD = "GMMARS";
 	DEBRIEF_MUSIC_BAD = "GMMARS";
 
@@ -2764,6 +2766,7 @@ void Mod::loadConstants(const YAML::YamlNodeReader &reader)
 	reader.tryRead("fireAiEscapePenalty", FIRE_AI_ESCAPE_PENALTY);
 	reader.tryRead("fireAiAvoidStanding", FIRE_AI_AVOID_STANDING);
 	reader.tryRead("fireSpreadUpDivisor", FIRE_SPREAD_UP_DIVISOR);
+	reader.tryRead("fireSpreadUpBonus", FIRE_SPREAD_UP_BONUS);
 	reader.tryRead("goodDebriefingMusic", DEBRIEF_MUSIC_GOOD);
 	reader.tryRead("badDebriefingMusic", DEBRIEF_MUSIC_BAD);
 	if (const auto& arrayReader = reader["extendedPediaFacilityParams"])
