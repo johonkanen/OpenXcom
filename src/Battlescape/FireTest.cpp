@@ -22,6 +22,7 @@
 #include <vector>
 #include <set>
 #include <functional>
+#include <typeinfo>
 #include "../Engine/Game.h"
 #include "../Engine/Screen.h"
 #include "../Engine/Options.h"
@@ -50,6 +51,9 @@
 #include "UnitWalkBState.h"
 #include "Pathfinding.h"
 #include "AIModule.h"
+#include "Map.h"
+#include "Camera.h"
+#include "TileEngine.h"
 
 namespace OpenXcom
 {
@@ -62,11 +66,19 @@ namespace
 
 const uint64_t SEED = 20261129;
 
-enum class Phase { Off, Static, WalkStart, WalkWait, Done };
+enum class Phase { Off, Static, WalkStart, WalkWait, Show, Done };
 
 struct Runner
 {
 	std::string outPath;
+	bool show = false;
+	// show mode state
+	struct Tracked { std::string label; BattleUnit *unit; Position last; int lastFire; Position start = {}; std::vector<Position> fireSteps = {}; };
+	std::vector<Tracked> tracked;
+	int showFrame = 0, shots = 0, finalFrame = -1;
+	Uint32 showStart = 0;
+	Position sceneCenter;
+	bool endTurnRequested = false;
 	std::ofstream out;
 	Phase phase = Phase::Off;
 	int passed = 0, failed = 0;
@@ -503,6 +515,81 @@ void finishWalkTest(SavedBattleGame *save)
 	report("walk_into_fire_stops", pass, d.str());
 }
 
+std::string outDir()
+{
+	auto slash = runner.outPath.find_last_of("/\\");
+	return slash == std::string::npos ? std::string() : runner.outPath.substr(0, slash + 1);
+}
+
+void shot(BattlescapeState *bs, const std::string &name)
+{
+	std::string file = outDir() + name + ".png";
+	bs->getGame()->getScreen()->screenshot(file);
+	runner.out << "{\"screenshot\":\"" << jsonEscape(file) << "\"}" << std::endl;
+}
+
+void trackScene(SavedBattleGame *save, bool force)
+{
+	for (auto &t : runner.tracked)
+	{
+		Position p = t.unit->getPosition();
+		int f = t.unit->getFire();
+		if (!force && p == t.last && f == t.lastFire) continue;
+		Tile *tile = save->getTile(p);
+		if (save->getSide() == FACTION_HOSTILE && tile && tile->getFire() > 0 && p != t.start && p != t.last)
+		{
+			t.fireSteps.push_back(p); // stepped onto a burning tile during the alien turn
+		}
+		runner.out << "{\"trace\":\"" << t.label << "\",\"turn\":" << save->getTurn()
+			<< ",\"side\":" << (int)save->getSide() << ",\"pos\":" << str(p)
+			<< ",\"tileFire\":" << (tile ? tile->getFire() : 0) << ",\"burning\":" << f
+			<< ",\"health\":" << t.unit->getHealth() << ",\"tu\":" << t.unit->getTimeUnits()
+			<< ",\"out\":" << (t.unit->isOut() ? "true" : "false") << "}" << std::endl;
+		t.last = p;
+		t.lastFire = f;
+	}
+}
+
+/// Build a scene to look at: a soldier facing a firewall, aliens behind it, one alien already burning.
+/// The battle stays open (no quit) so it can be screenshotted and played.
+void setupShow(BattlescapeState *bs)
+{
+	SavedBattleGame *save = bs->getGame()->getSavedGame()->getSavedBattle();
+	Position c;
+	if (!findOpenArea(save, 13, 9, c))
+	{
+		report("show_scene", false, "no open area");
+		return;
+	}
+	BattleUnit *soldier = nullptr;
+	for (auto *u : *save->getUnits())
+		if (u->getFaction() == FACTION_PLAYER && !u->isOut() && u->getArmor()->getSize() == 1) { soldier = u; break; }
+	if (soldier) save->setUnitPosition(soldier, c + Position(2, 4, 0));
+	for (int dy = 1; dy <= 7; ++dy) burn(save, c + Position(6, dy, 0), 10, 12);
+	BattleUnit *burning = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, c + Position(6, 4, 0));
+	burning->setFire(3);
+	BattleUnit *s1 = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, c + Position(10, 2, 0));
+	BattleUnit *s2 = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, c + Position(10, 6, 0));
+	BattleUnit *sil = spawn(save, "STR_SILACOID_TERRORIST", FACTION_HOSTILE, c + Position(11, 4, 0));
+	runner.tracked = { { "sectoid_in_fire", burning, {}, -1 }, { "sectoid_north", s1, {}, -1 },
+		{ "sectoid_south", s2, {}, -1 }, { "silacoid", sil, {}, -1 } };
+	if (soldier) runner.tracked.push_back({ "soldier", soldier, {}, -1 });
+	for (auto &t : runner.tracked) t.start = t.unit->getPosition();
+	save->revealMap(); // not setDebugMode(): in debug mode the alien turn waits for manual play
+	for (auto &t : runner.tracked) t.unit->setVisible(true);
+	save->getTileEngine()->calculateLighting(LL_AMBIENT, TileEngine::invalid, 0, true);
+	bs->getMap()->getCamera()->setViewLevel(0);
+	bs->getMap()->getCamera()->centerOnPosition(c + Position(6, 4, 0));
+	runner.sceneCenter = c + Position(6, 4, 0);
+	runner.showStart = SDL_GetTicks();
+	std::ostringstream d;
+	d << "area " << str(c) << ", soldier " << (soldier ? str(soldier->getPosition()) : "none")
+	  << ", firewall x=" << c.x + 6 << " y=" << c.y + 1 << ".." << c.y + 7
+	  << ", burning sectoid " << str(burning->getPosition());
+	report("show_scene", true, d.str());
+	runner.out.flush();
+}
+
 void finish(BattlescapeState *bs)
 {
 	runner.out << "{\"summary\":{\"passed\":" << runner.passed << ",\"failed\":" << runner.failed << "}}" << std::endl;
@@ -517,6 +604,13 @@ void finish(BattlescapeState *bs)
 bool requested()
 {
 	const auto &args = CrossPlatform::getArgs();
+	for (size_t i = 1; i + 1 < args.size(); ++i)
+	{
+		if (args[i] == "-fireShow")
+		{
+			runner.show = true;
+		}
+	}
 	for (size_t i = 1; i + 1 < args.size(); ++i)
 	{
 		if (args[i] == "-fireTest")
@@ -606,9 +700,80 @@ void think(BattlescapeState *bs)
 			<< ",\"fireSpreadUpDivisor\":" << Mod::FIRE_SPREAD_UP_DIVISOR
 			<< ",\"seed\":" << SEED
 			<< ",\"map\":[" << save->getMapSizeX() << "," << save->getMapSizeY() << "," << save->getMapSizeZ() << "]}}" << std::endl;
+		if (runner.show)
+		{
+			setupShow(bs);
+			runner.phase = Phase::Show;
+			break;
+		}
 		runStaticTests(save);
 		runner.phase = Phase::WalkStart;
 		break;
+	case Phase::Show:
+	{
+		++runner.showFrame;
+		trackScene(save, runner.showFrame == 1);
+		if (runner.showFrame == 20)
+		{
+			shot(bs, "show_00_scene");
+		}
+		else if (runner.showFrame == 25 && !runner.endTurnRequested)
+		{
+			runner.endTurnRequested = true;
+			bs->getBattleGame()->requestEndTurn(false);
+		}
+		else if (runner.finalFrame < 0 && runner.endTurnRequested && save->getSide() == FACTION_PLAYER && save->getTurn() >= 2
+			&& !bs->getBattleGame()->isBusy() && runner.showFrame > 40)
+		{
+			// back to the player: recentre on the scene, let it redraw, then take the final shot
+			bs->getMap()->getCamera()->setViewLevel(0);
+			bs->getMap()->getCamera()->centerOnPosition(runner.sceneCenter);
+			runner.finalFrame = runner.showFrame;
+		}
+		else if (runner.finalFrame >= 0 && runner.showFrame > runner.finalFrame + 30)
+		{
+			shot(bs, "show_99_turn2");
+			trackScene(save, true);
+			std::ostringstream d;
+			bool pass = true;
+			for (auto &t : runner.tracked)
+			{
+				if (t.unit->getFaction() != FACTION_HOSTILE) continue;
+				bool fears = t.unit->avoidsFire() && !t.unit->isFireImmune();
+				d << t.label << " " << str(t.start) << "->" << str(t.unit->getPosition()) << " fire steps " << t.fireSteps.size() << "; ";
+				if (fears && Mod::FIRE_AI_AVOID_STANDING) pass = pass && t.fireSteps.empty();
+			}
+			report("ai_turn_respects_firewall", pass, d.str());
+			finish(bs);
+		}
+		if (runner.showFrame % 3000 == 0)
+		{
+			// diagnostics: who is acting and what the battle state stack looks like
+			const BattleUnit *sel = save->getSelectedUnit();
+			runner.out << "{\"diag\":{\"ms\":" << (SDL_GetTicks() - runner.showStart) << ",\"turn\":" << save->getTurn()
+				<< ",\"side\":" << (int)save->getSide() << ",\"busy\":" << bs->getBattleGame()->isBusy();
+			if (sel)
+			{
+				runner.out << ",\"selected\":{\"id\":" << sel->getId() << ",\"type\":\"" << sel->getType()
+					<< "\",\"pos\":" << str(sel->getPosition()) << ",\"status\":" << (int)sel->getStatus()
+					<< ",\"tu\":" << sel->getTimeUnits() << "}";
+			}
+			runner.out << ",\"states\":[";
+			bool first = true;
+			for (auto *st : bs->getBattleGame()->getStates())
+			{
+				runner.out << (first ? "" : ",") << "\"" << typeid(*st).name() << "\"";
+				first = false;
+			}
+			runner.out << "]}}" << std::endl;
+		}
+		if (runner.finalFrame < 0 && SDL_GetTicks() - runner.showStart > 60000)
+		{
+			report("show_scene", false, "timed out waiting for the alien turn");
+			finish(bs);
+		}
+		break;
+	}
 	case Phase::WalkStart:
 		if (bs->getBattleGame()->isBusy()) break;
 		runner.phase = startWalkTest(bs) ? Phase::WalkWait : Phase::Done;
