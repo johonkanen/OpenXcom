@@ -587,6 +587,11 @@ void AIModule::think(BattleAction *action)
 	}
 
 
+	if (_testForceEvaluate)
+	{
+		evaluate = true;
+	}
+
 	if (_save->isCheating() && _AIMode != AI_COMBAT)
 	{
 		evaluate = true;

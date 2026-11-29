@@ -716,10 +716,69 @@ void testBarnFloorCollapses(SavedBattleGame *save)
 	report(name, collapsed, d.str());
 }
 
+/// Share of AI modes (patrol, ambush, combat, escape) over many fresh decisions.
+struct ModeShare { int counts[4] = { 0, 0, 0, 0 }; int total = 0; int pct(int m) const { return total ? counts[m] * 100 / total : 0; } };
+
+ModeShare decideModes(SavedBattleGame *save, const std::string &type, bool burning, Position pos, BattleUnit *target)
+{
+	ModeShare share;
+	BattleUnit *u = spawn(save, type, FACTION_HOSTILE, pos);
+	save->createItemForUnit(save->getMod()->getItem("STR_PLASMA_PISTOL", true), u);
+	save->createItemForUnit(save->getMod()->getItem("STR_PLASMA_PISTOL_CLIP", true), u);
+	for (int i = 0; i < 150; ++i)
+	{
+		u->setTimeUnits(u->getBaseStats()->tu);
+		u->setFire(burning ? 3 : 0);
+		target->setTurnsSinceSpottedByFaction(FACTION_HOSTILE, 0);
+		BattleAction action;
+		action.actor = u;
+		action.number = 0;
+		int mode = u->getAIModule()->testDecideMode(&action);
+		if (mode >= 0 && mode < 4) { share.counts[mode]++; share.total++; }
+	}
+	u->setFire(0);
+	retire(save, u);
+	return share;
+}
+
+void testFireReactions(SavedBattleGame *save)
+{
+	const std::string name = "fire_reaction_modes";
+	Position c;
+	if (!findOpenArea(save, 9, 11, c)) { report(name, false, "no open area"); return; }
+	BattleUnit *target = nullptr;
+	for (auto *u : *save->getUnits())
+		if (u->getFaction() == FACTION_PLAYER && !u->isOut() && u->getArmor()->getSize() == 1) { target = u; break; }
+	if (!target) { report(name, false, "no soldier"); return; }
+	Position oldTargetPos = target->getPosition();
+	save->setUnitPosition(target, c + Position(4, 9, 0));
+	Position alienPos = c + Position(4, 2, 0);
+	const Mod *mod = save->getMod();
+	auto reactionOf = [&](const std::string &t) { return mod->getUnit(t, true)->getFireReaction(); };
+	std::ostringstream d;
+	bool pass = true;
+	// mode indexes: 0 patrol, 1 ambush, 2 combat, 3 escape
+	for (std::string t : { "STR_SECTOID_SOLDIER", "STR_SNAKEMAN_SOLDIER", "STR_MUTON_SOLDIER", "STR_FLOATER_SOLDIER" })
+	{
+		ModeShare calm = decideModes(save, t, false, alienPos, target);
+		ModeShare hot = decideModes(save, t, true, alienPos, target);
+		int r = reactionOf(t);
+		const char *rn = r == FIRE_REACTION_FLEE ? "flee" : r == FIRE_REACTION_CHARGE ? "charge" : "normal";
+		d << t << " (" << rn << "): escape " << calm.pct(3) << "% -> " << hot.pct(3) << "% when burning, combat "
+		  << calm.pct(2) << "% -> " << hot.pct(2) << "%; ";
+		if (r == FIRE_REACTION_FLEE) pass = pass && hot.pct(3) >= 50 && hot.pct(3) > calm.pct(3) + 20;
+		if (r == FIRE_REACTION_CHARGE) pass = pass && hot.pct(3) == 0 && hot.counts[1] == 0 && hot.pct(2) >= 60;
+	}
+	report(name, pass, d.str());
+	save->setUnitPosition(target, oldTargetPos);
+	extinguish(save, c, 9, 11);
+}
+
 void runStaticTests(SavedBattleGame *save)
 {
 	// big areas first, while the map still has plenty of open ground
 	testFirePointAvoidsFire(save);
+	testFireReactions(save);
 	testPathAroundFirewall(save);
 	if (Mod::FIRE_AI_AVOID_STANDING)
 	{
