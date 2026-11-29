@@ -1898,7 +1898,7 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 		std::get<arg_selfDestruct>(args.data) = (getSpecialAbility() == SPECAB_EXPLODEONDEATH || getSpecialAbility() == SPECAB_BURN_AND_EXPLODE);
 		if (std::get<arg_selfDestruct>(args.data) && !isOut() && isOutThresholdExceed())
 		{
-			if (type->IgnoreSelfDestruct == false)
+			if (type->IgnoreSelfDestruct == false || (Mod::FIRE_TRIGGERS_SELF_DESTRUCT && type->ResistType == DT_IN))
 			{
 				std::get<arg_selfDestructChance>(args.data) = 100;
 			}
@@ -2751,13 +2751,20 @@ void BattleUnit::prepareHealth(int health)
 	health -= getFatalWounds();
 
 	// suffer from fire
+	bool burned = false;
+	const bool aliveBeforeBurn = _health > 0;
 	if (!_hitByFire && _fire > 0)
 	{
 		health -= reduceByResistance(RNG::generate(Mod::FIRE_DAMAGE_RANGE[0], Mod::FIRE_DAMAGE_RANGE[1]), DT_IN);
 		_fire--;
+		burned = true;
 	}
 
 	setValueMax(_health, health, -UnitStats::OverkillMultipler * _stats.health, _stats.health);
+	if (burned && aliveBeforeBurn && _health <= 0)
+	{
+		_killedByBurn = true; // SavedBattleGame::endTurn may turn this into a death explosion
+	}
 
 	// if unit is dead, AI state should be gone
 	if (_health <= 0 && _currentAIState)
@@ -5445,6 +5452,32 @@ bool BattleUnit::catchFireFromTerrain(SavedBattleGame *save)
 		setFire(burnTime);
 	}
 	return !wasBurning && getFire() > 0;
+}
+
+/**
+ * If this unit's own burning just killed it and it explodes on death, set off the explosion
+ * (fireTriggersSelfDestruct). Hits from fire already go through damage(); this covers the burn tick.
+ * @param save The battle.
+ */
+void BattleUnit::triggerFireSelfDestruct(SavedBattleGame *save)
+{
+	if (!_killedByBurn)
+	{
+		return;
+	}
+	_killedByBurn = false;
+	if (!Mod::FIRE_TRIGGERS_SELF_DESTRUCT || hasAlreadyExploded()
+		|| (_specab != SPECAB_EXPLODEONDEATH && _specab != SPECAB_BURN_AND_EXPLODE))
+	{
+		return;
+	}
+	auto* selfDestructItem = getSpecialWeapon(getArmor()->getSelfDestructItem());
+	if (selfDestructItem)
+	{
+		setAlreadyExploded(true);
+		Position p = getPosition().toVoxel();
+		save->getBattleGame()->statePushNext(new ExplosionBState(save->getBattleGame(), p, BattleActionAttack{ BA_SELF_DESTRUCT, this, selfDestructItem, selfDestructItem }, 0));
+	}
 }
 
 /**
