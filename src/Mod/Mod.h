@@ -456,6 +456,7 @@ public:
 	static int FIRE_AI_ESCAPE_PENALTY;    // escape-tile score penalty for burning tiles
 	static bool FIRE_AI_AVOID_STANDING;   // AI leaves burning tiles first and never picks them to shoot or ambush from
 	static int FIRE_SPREAD_UP_DIVISOR;    // >0: fire also tries to ignite the tile above with smoke / divisor
+	static bool FIRE_TRIGGERS_SELF_DESTRUCT; // units that explode on death (Cyberdisc) also explode when fire kills them
 	static int FIRE_SPREAD_UP_BONUS;      // flat % added to the upward ignite chance (needs FIRE_SPREAD_UP_DIVISOR > 0)
 	static std::string DEBRIEF_MUSIC_GOOD;
 	static std::string DEBRIEF_MUSIC_BAD;
