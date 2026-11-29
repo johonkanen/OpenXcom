@@ -454,8 +454,8 @@ void AIModule::think(BattleAction *action)
 		_unit->setCharging(0);
 	}
 
-	// get out of fire before doing anything else (fireAiAvoidStanding)
-	if (Mod::FIRE_AI_AVOID_STANDING && leaveFire(action))
+	// get out of fire before doing anything else (fireAiAvoidStanding); chargers fight from where they are
+	if (Mod::FIRE_AI_AVOID_STANDING && fireReaction() != FIRE_REACTION_CHARGE && leaveFire(action))
 	{
 		return;
 	}
@@ -580,7 +580,8 @@ void AIModule::think(BattleAction *action)
 		_weaponPickedUp = false;
 	}
 	else if (_spottingEnemies > 2
-		|| _unit->getHealth() < 2 * _unit->getBaseStats()->health / 3)
+		|| _unit->getHealth() < 2 * _unit->getBaseStats()->health / 3
+		|| (fireReaction() != FIRE_REACTION_NORMAL && onFire()))
 	{
 		evaluate = true;
 	}
@@ -1349,6 +1350,24 @@ bool AIModule::isBurningFor(Position pos) const
 }
 
 /**
+ * Is this unit burning, or standing in fire?
+ * @return True if on fire.
+ */
+bool AIModule::onFire() const
+{
+	return _unit->getFire() > 0 || isBurningFor(_unit->getPosition());
+}
+
+/**
+ * The unit's ruleset fireReaction. Units without unit rules (soldiers) react normally.
+ * @return A UnitFireReaction value.
+ */
+int AIModule::fireReaction() const
+{
+	return _unit->getUnitRules() ? _unit->getUnitRules()->getFireReaction() : FIRE_REACTION_NORMAL;
+}
+
+/**
  * Should this unit treat burning tiles as dangerous?
  * Fire-immune units and units flagged avoidsFire: false don't care.
  * @return True if the unit fears fire.
@@ -2082,6 +2101,30 @@ void AIModule::evaluateAIMode()
 		combatOdds = 0;
 		ambushOdds = 0;
 	}
+	// fire reactions (ruleset Unit::fireReaction) while burning or standing in fire
+	if (onFire())
+	{
+		if (fireReaction() == FIRE_REACTION_FLEE && escapeOdds > 0)
+		{
+			// mostly run: retreat gets twice the weight of everything else together
+			escapeOdds = std::max(escapeOdds, 2 * (patrolOdds + ambushOdds + combatOdds));
+		}
+		else if (fireReaction() == FIRE_REACTION_CHARGE)
+		{
+			// never run or wait while burning: attack if there is anything to attack
+			escapeOdds = 0;
+			ambushOdds = 0;
+			if (combatOdds > 0)
+			{
+				patrolOdds = 0;
+			}
+		}
+		if (_traceAI)
+		{
+			Log(LOG_INFO) << "On fire, fireReaction " << fireReaction() << ": escape " << escapeOdds << " ambush " << ambushOdds << " combat " << combatOdds << " patrol " << patrolOdds;
+		}
+	}
+
 	// generate a random number to represent our decision.
 	int decision = RNG::generate(1, std::max(1, patrolOdds + ambushOdds + escapeOdds + combatOdds));
 
@@ -2158,7 +2201,8 @@ void AIModule::evaluateAIMode()
 		{
 			return;
 		}
-		_AIMode = AI_ESCAPE;
+		// burning chargers don't fall back to running away
+		_AIMode = (fireReaction() == FIRE_REACTION_CHARGE && onFire()) ? AI_PATROL : AI_ESCAPE;
 	}
 }
 

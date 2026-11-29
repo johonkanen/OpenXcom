@@ -27,6 +27,9 @@
 namespace OpenXcom
 {
 
+/// AI behaviour of a unit that is burning or standing in fire (ruleset: fireReaction: normal | flee | charge).
+enum UnitFireReaction : int { FIRE_REACTION_NORMAL = 0, FIRE_REACTION_FLEE = 1, FIRE_REACTION_CHARGE = 2 };
+
 class Mod;
 class Armor;
 class RuleItem;
@@ -478,6 +481,7 @@ private:
 	bool _waitIfOutsideWeaponRange;
 	int _pickUpWeaponsMoreActively;
 	Sint8 _avoidsFire;
+	int _fireReaction = 0; // UnitFireReaction
 	bool _vip;
 	bool _cosmetic, _ignoredByAI;
 	bool _canPanic;
@@ -598,6 +602,8 @@ public:
 	int getPickUpWeaponsMoreActively() const { return _pickUpWeaponsMoreActively; }
 	/// Is the unit afraid to pathfind through fire?
 	bool avoidsFire() const;
+	/// How the AI reacts while this unit is burning or standing in fire (UnitFireReaction).
+	int getFireReaction() const { return _fireReaction; }
 	/// Should alien inventory show full name (e.g. Sectoid Leader) or just the race (e.g. Sectoid)?
 	bool getShowFullNameInAlienInventory(Mod *mod) const;
 	/// Is this a VIP unit?
