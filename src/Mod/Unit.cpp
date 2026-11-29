@@ -108,6 +108,14 @@ void Unit::load(const YAML::YamlNodeReader& node, Mod *mod)
 	reader.tryRead("waitIfOutsideWeaponRange", _waitIfOutsideWeaponRange);
 	reader.tryRead("pickUpWeaponsMoreActively", _pickUpWeaponsMoreActively);
 	loadBoolNullable(_avoidsFire, reader["avoidsFire"]);
+	if (const auto& fr = reader["fireReaction"])
+	{
+		std::string v = fr.readVal<std::string>();
+		if (v == "normal") _fireReaction = FIRE_REACTION_NORMAL;
+		else if (v == "flee") _fireReaction = FIRE_REACTION_FLEE;
+		else if (v == "charge") _fireReaction = FIRE_REACTION_CHARGE;
+		else throw Exception("Unit '" + _type + "': unknown fireReaction '" + v + "' (use normal, flee or charge)");
+	}
 	reader.tryRead("meleeWeapon", _meleeWeapon);
 	reader.tryRead("psiWeapon", _psiWeapon);
 	reader.tryRead("capturable", _capturable);

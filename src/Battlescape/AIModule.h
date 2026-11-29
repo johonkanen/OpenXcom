@@ -108,6 +108,10 @@ public:
 	bool isBurningFor(Position pos) const;
 	/// Should this unit treat burning tiles as places to get out of?
 	bool fearsFire() const;
+	/// Burning, or standing in fire?
+	bool onFire() const;
+	/// The unit's ruleset fireReaction (normal for units without unit rules).
+	int fireReaction() const;
 	/// If standing in fire, walk to the nearest reachable tile that is not burning.
 	bool leaveFire(BattleAction *action);
 	/// count how many xcom/civilian units are known to this unit.
