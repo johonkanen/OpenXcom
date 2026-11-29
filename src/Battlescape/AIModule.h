@@ -110,6 +110,8 @@ public:
 	bool fearsFire() const;
 	/// If standing in fire, walk to the nearest reachable tile that is not burning.
 	bool leaveFire(BattleAction *action);
+	/// Test hook (fire-tests branch): run the combat firing-position search. Returns true and the spot if one was found.
+	bool testFindFirePoint(Position &spot);
 	/// count how many xcom/civilian units are known to this unit.
 	int countKnownTargets() const;
 	/// count how many known XCom units are able to see this unit.
