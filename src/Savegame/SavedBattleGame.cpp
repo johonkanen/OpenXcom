@@ -2422,13 +2422,14 @@ void SavedBattleGame::prepareNewTurn()
 						t->ignite(tileOnFire->getSmoke());
 					}
 				}
-				// fire climbs: the floor of the tile above is the ceiling of this one (fireSpreadUpDivisor)
+				// fire climbs: the floor of the tile above is the ceiling of this one (fireSpreadUpDivisor, fireSpreadUpBonus).
+				// Tile::ignite turns this into a chance of power - flammability / 10 + 15 percent.
 				if (Mod::FIRE_SPREAD_UP_DIVISOR > 0)
 				{
 					Tile *above = getTile(tileOnFire->getPosition() + Position(0, 0, 1));
 					if (above)
 					{
-						above->ignite(tileOnFire->getSmoke() / Mod::FIRE_SPREAD_UP_DIVISOR);
+						above->ignite(tileOnFire->getSmoke() / Mod::FIRE_SPREAD_UP_DIVISOR + Mod::FIRE_SPREAD_UP_BONUS);
 					}
 				}
 			}
