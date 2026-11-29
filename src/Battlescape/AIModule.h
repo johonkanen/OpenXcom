@@ -56,6 +56,7 @@ private:
 	bool _weaponPickedUp;
 	bool _rifle, _melee, _blaster, _grenade;
 	bool _traceAI, _didPsi;
+	bool _testForceEvaluate = false;
 	int _AIMode, _intelligence, _closestDist;
 	Node *_fromNode, *_toNode;
 	bool _foundBaseModuleToDestroy;
@@ -116,6 +117,8 @@ public:
 	bool leaveFire(BattleAction *action);
 	/// Test hook (fire-tests branch): run the combat firing-position search. Returns true and the spot if one was found.
 	bool testFindFirePoint(Position &spot);
+	/// Test hook (fire-tests branch): run think() with a forced mode re-evaluation and return the chosen AIMode.
+	int testDecideMode(BattleAction *action) { _testForceEvaluate = true; think(action); _testForceEvaluate = false; return _AIMode; }
 	/// count how many xcom/civilian units are known to this unit.
 	int countKnownTargets() const;
 	/// count how many known XCom units are able to see this unit.
