@@ -326,6 +326,8 @@ public:
 	int getHealth() const;
 	/// Test hook (fire-tests branch only).
 	void setHealthForTest(int health) { _health = health; }
+	/// Test hook (fire-tests branch only).
+	void setStatusForTest(UnitStatus status) { _status = status; }
 	/// Gets the unit's mana.
 	int getMana() const;
 	/// Gets the unit's bravery.
