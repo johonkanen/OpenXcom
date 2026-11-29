@@ -1600,6 +1600,7 @@ bool BattlescapeGame::handlePanickingUnit(BattleUnit *unit)
 			}
 			if (_save->getTile(ba.target)) // sanity check the tile.
 			{
+				ba.panicking = true;
 				_save->getPathfinding()->calculate(ba.actor, ba.target, ba.getMoveType());
 				if (_save->getPathfinding()->getStartDirection() != -1) // sanity check the path.
 				{
