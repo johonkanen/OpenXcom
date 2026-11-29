@@ -537,15 +537,20 @@ void testSpreadUpBuilding(SavedBattleGame *save)
 	int expected = 0;
 	if (Mod::FIRE_SPREAD_UP_DIVISOR > 0)
 	{
-		expected = std::max(0, std::min(100, smoke / Mod::FIRE_SPREAD_UP_DIVISOR - above->getFlammability() / 10 + 15));
+		expected = std::max(0, std::min(100, smoke / Mod::FIRE_SPREAD_UP_DIVISOR + Mod::FIRE_SPREAD_UP_BONUS - above->getFlammability() / 10 + 15));
 	}
 	const int measured = caught * 100 / trials;
 	std::ostringstream d;
 	d << "inside building at " << str(below->getPosition()) << " (floor flam " << below->getFlammability()
 	  << ", fuel " << below->getFuel() << " -> a fire here burns ~" << below->getFuel() + 1 << " rounds"
 	  << "), upper floor flam " << above->getFlammability() << " fuel " << above->getFuel()
-	  << ", fireSpreadUpDivisor " << Mod::FIRE_SPREAD_UP_DIVISOR
+	  << ", fireSpreadUpDivisor " << Mod::FIRE_SPREAD_UP_DIVISOR << ", fireSpreadUpBonus " << Mod::FIRE_SPREAD_UP_BONUS
 	  << ": climbed in " << caught << "/" << trials << " rounds = " << measured << "% per round (formula " << expected << "%)";
+	// a tile burns fuel + 1 rounds and tries to spread on each round it is still burning afterwards
+	const int attempts = std::max(1, below->getFuel());
+	double never = 1.0;
+	for (int i = 0; i < attempts; ++i) never *= 1.0 - caught / (double)trials;
+	d << "; over the " << attempts << " spread rounds of a fire here: ~" << (int)std::lround(100.0 * (1.0 - never)) << "% chance to climb";
 	bool pass = Mod::FIRE_SPREAD_UP_DIVISOR > 0 ? std::abs(measured - expected) <= 7 && caught > 0 : caught == 0;
 	report("spread_up_building", pass, d.str());
 	below->setFire(0); below->setSmoke(0);
@@ -849,6 +854,7 @@ void think(BattlescapeState *bs)
 			<< ",\"fireAiEscapePenalty\":" << Mod::FIRE_AI_ESCAPE_PENALTY
 			<< ",\"fireAiAvoidStanding\":" << (Mod::FIRE_AI_AVOID_STANDING ? "true" : "false")
 			<< ",\"fireSpreadUpDivisor\":" << Mod::FIRE_SPREAD_UP_DIVISOR
+			<< ",\"fireSpreadUpBonus\":" << Mod::FIRE_SPREAD_UP_BONUS
 			<< ",\"seed\":" << SEED
 			<< ",\"map\":[" << save->getMapSizeX() << "," << save->getMapSizeY() << "," << save->getMapSizeZ() << "]}}" << std::endl;
 		if (runner.show)
