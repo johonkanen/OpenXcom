@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Automated fire tests, headless (SDL dummy video driver), native Linux build.
+#
+#   ./run-firetests.sh            Fire_Overhaul on and stock, checks + firewall scene
+#   ./run-firetests.sh overhaul   only Fire_Overhaul on
+#   ./run-firetests.sh stock      only stock settings
+#
+# Output per mode in testenv/user-<mode>/: firetest.jsonl (checks), show.jsonl (scene
+# trace + firewall check), show_00_scene.png / show_99_turn2.png (screenshots).
+# Needs the fire-tests branch; builds into OXCE/build-linux.
+set -euo pipefail
+ROOT=/home/jari/dev/openxcom
+T=$ROOT/testenv
+BIN=$ROOT/OXCE/build-linux/bin/openxcom
+MODES=${1:-overhaul stock}
+
+make -C "$ROOT/OXCE/build-linux" -j"$(nproc)" >/dev/null
+
+# data folder: OXCE data + local copy of the UFO game files
+mkdir -p "$T/data/TFTD"
+ln -sfn "$ROOT/OXCE/bin/common" "$T/data/common"
+ln -sfn "$ROOT/OXCE/bin/standard" "$T/data/standard"
+[ -d "$T/data/UFO" ] || cp -r /mnt/c/Games/OpenXcom/UFO "$T/data/UFO"
+
+status=0
+for mode in $MODES; do
+  U=$T/user-$mode
+  rm -rf "$U" && mkdir -p "$U/mods"
+  cp -r "$ROOT"/openxcom-mods/*/ "$U/mods/"
+  overhaul=$([ "$mode" = stock ] && echo false || echo true)
+  cat > "$U/options.cfg" <<EOF
+mods:
+  - active: true
+    id: xcom1
+  - active: true
+    id: Heavy_Laser_Auto_Shot
+  - active: true
+    id: Incendiary_Grenade
+  - active: $overhaul
+    id: Fire_Overhaul
+options:
+  playIntro: false
+  skipNextTurnScreen: true
+  musicVolume: 0
+  soundVolume: 0
+  uiVolume: 0
+EOF
+  run() { (cd "$T" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 180 "$BIN" -data "$T/data" -user "$U" -cfg "$U" "$@" >/dev/null 2>&1) || true; }
+  run -fireTest "$U/firetest.jsonl"
+  run -fireShow 1 -fireTest "$U/show.jsonl"
+
+  echo "=== $mode"
+  python3 -I - "$U/firetest.jsonl" "$U/show.jsonl" <<'PY' || status=1
+import sys, json
+fails = total = 0
+for path in sys.argv[1:]:
+    try:
+        lines = open(path).read().splitlines()
+    except FileNotFoundError:
+        print(f"FAIL {path}: no output (game crashed or timed out)"); fails += 1; continue
+    for line in lines:
+        d = json.loads(line)
+        if "test" in d and d["test"] != "show_scene":
+            total += 1
+            fails += not d["pass"]
+            print(("PASS " if d["pass"] else "FAIL ") + d["test"] + ": " + d["detail"])
+        elif "screenshot" in d:
+            print("shot " + d["screenshot"])
+print(f"== {total - fails}/{total} passed")
+sys.exit(1 if fails else 0)
+PY
+done
+exit $status

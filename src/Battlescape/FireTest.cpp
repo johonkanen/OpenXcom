@@ -31,6 +31,7 @@
 #include "../Engine/Logger.h"
 #include "../Engine/RNG.h"
 #include "../Engine/Yaml.h"
+#include "../Engine/Language.h"
 #include "../Mod/Mod.h"
 #include "../Mod/Unit.h"
 #include "../Mod/Armor.h"
@@ -74,7 +75,7 @@ struct Runner
 	std::string outPath;
 	bool show = false;
 	// show mode state
-	struct Tracked { std::string label; BattleUnit *unit; Position last; int lastFire; Position start = {}; std::vector<Position> fireSteps = {}; };
+	struct Tracked { std::string label; BattleUnit *unit; Position last; int lastFire; Position start = {}; std::vector<Position> fireSteps = {}; bool moved = false; bool firstMoveSafe = false; int shots = 0; bool shooting = false; };
 	std::vector<Tracked> tracked;
 	int showFrame = 0, shots = 0, finalFrame = -1;
 	Uint32 showStart = 0;
@@ -85,7 +86,7 @@ struct Runner
 	int passed = 0, failed = 0;
 	std::set<int> usedTiles;
 	// walk tests (need the game loop): one case at a time
-	struct WalkCase { std::string name; std::string unitType; BattleUnit *walker; Position start, fire, dest; };
+	struct WalkCase { std::string name; std::string unitType; BattleUnit *walker; Position start, fire, dest; bool panicking = false; UnitFaction faction = FACTION_PLAYER; };
 	std::vector<WalkCase> walks;
 	size_t walkIndex = 0;
 	std::vector<std::pair<BattleUnit*, int>> frozenTUs;
@@ -495,11 +496,12 @@ void testFirePointAvoidsFire(SavedBattleGame *save)
 	extinguish(save, c, w, h);
 }
 
-void testSpreadUpBuilding(SavedBattleGame *save)
+/// A ground-floor tile inside a two-storey building: walls or furniture on it, burnable floor
+/// above, and at least 3 of its 4 neighbours also roofed - i.e. not an edge or an awning.
+/// With destructibleFloor the upper floor must also be destructible (armor below 255).
+bool findBuildingPair(SavedBattleGame *save, Tile *&below, Tile *&above, bool destructibleFloor)
 {
-	// a ground-floor tile inside a two-storey building: walls or furniture on it, burnable floor
-	// above, and at least 3 of its 4 neighbours also roofed - i.e. not an edge or an awning
-	Tile *below = nullptr, *above = nullptr;
+	below = above = nullptr;
 	int bestScore = -1;
 	for (int i = 0; i < save->getMapSizeXYZ(); ++i)
 	{
@@ -510,6 +512,7 @@ void testSpreadUpBuilding(SavedBattleGame *save)
 		if (!t->getMapData(O_OBJECT) && !t->getMapData(O_WESTWALL) && !t->getMapData(O_NORTHWALL)) continue;
 		Tile *u = save->getTile(p + Position(0, 0, 1));
 		if (!u || !u->getMapData(O_FLOOR) || u->getFlammability() == 255 || !u->getFuel() || u->getFire()) continue;
+		if (destructibleFloor && u->getMapData(O_FLOOR)->getArmor() == 255) continue;
 		int roofed = 0;
 		for (int dir = 0; dir <= 6; dir += 2)
 		{
@@ -522,7 +525,13 @@ void testSpreadUpBuilding(SavedBattleGame *save)
 		int score = roofed * 10 + (t->getMapData(O_OBJECT) ? 1 : 0);
 		if (score > bestScore) { bestScore = score; below = t; above = u; }
 	}
-	if (!below)
+	return below != nullptr;
+}
+
+void testSpreadUpBuilding(SavedBattleGame *save)
+{
+	Tile *below, *above;
+	if (!findBuildingPair(save, below, above, false))
 	{
 		report("spread_up_building", false, "no suitable two-storey building on this map");
 		return;
@@ -563,6 +572,150 @@ void testSpreadUpBuilding(SavedBattleGame *save)
 	above->setFire(0); above->setSmoke(0);
 }
 
+void testLargeUnitHitOnce(SavedBattleGame *save)
+{
+	const std::string name = "fire_2x2_hit_once_per_round";
+	Position c;
+	if (!findOpenArea(save, 4, 4, c)) { report(name, false, "no open area"); return; }
+	Position p = c + Position(1, 1, 0);
+	BattleUnit *u = spawn(save, "STR_CYBERDISC_TERRORIST", FACTION_HOSTILE, p);
+	const int smoke = 10;
+	burn(save, p, 5, smoke);                    // two of its four tiles burn
+	burn(save, p + Position(1, 0, 0), 5, smoke);
+	int hp = u->getHealth();
+	save->prepareNewTurn();
+	int loss = hp - u->getHealth();
+	int perHit = (int)std::lround(smoke * u->getArmor()->getDamageModifier(DT_IN));
+	std::ostringstream d;
+	d << "2 of 4 tiles burning (smoke " << smoke << "), health " << hp << "->" << u->getHealth()
+	  << ", one hit = " << perHit << ", lost " << loss;
+	report(name, loss > 0 && loss <= perHit, d.str());
+	retire(save, u);
+	extinguish(save, c, 4, 4);
+}
+
+void testBurnLengthByArmor(SavedBattleGame *save)
+{
+	const std::string name = "burn_length_by_armor";
+	Position c;
+	if (!findOpenArea(save, 5, 3, c)) { report(name, false, "no open area"); return; }
+	std::ostringstream d;
+	double lastMean = -1;
+	bool increasing = true;
+	int slot = 0;
+	// armor fire modifiers 0.7, 1.0, 1.7
+	for (std::string t : { "STR_SNAKEMAN_SOLDIER", "STR_SECTOID_SOLDIER", "STR_REAPER_TERRORIST" })
+	{
+		BattleUnit *u = spawn(save, t, FACTION_HOSTILE, c + Position(slot * 2, 1, 0));
+		++slot;
+		const int trials = 400;
+		long total = 0;
+		int shortest = 999, longest = 0;
+		for (int i = 0; i < trials; ++i)
+		{
+			int b = u->rollFireBurnTime();
+			total += b;
+			shortest = std::min(shortest, b);
+			longest = std::max(longest, b);
+		}
+		double mean = total / (double)trials;
+		d << t << " (modifier " << u->getArmor()->getDamageModifier(DT_IN) << "): mean " << (int)std::lround(mean * 10) / 10.0
+		  << " turns, range " << shortest << "-" << longest << "; ";
+		increasing = increasing && mean > lastMean && shortest >= Mod::FIRE_MIN_BURN_TURNS;
+		lastMean = mean;
+		retire(save, u);
+	}
+	report(name, increasing, d.str());
+	extinguish(save, c, 5, 3);
+}
+
+void testSaveRoundTrip(SavedBattleGame *save)
+{
+	const std::string name = "save_roundtrip_keeps_fire";
+	Game *game = save->getBattleState()->getGame();
+	Position c;
+	if (!findOpenArea(save, 3, 3, c)) { report(name, false, "no open area"); return; }
+	Position firePos = c + Position(0, 1, 0), unitPos = c + Position(2, 1, 0);
+	burn(save, firePos, 4, 9);
+	BattleUnit *u = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, unitPos);
+	u->setFire(3);
+	const std::string file = "firetest_roundtrip.sav";
+	game->getSavedGame()->save(file, game->getMod());
+	SavedGame *copy = new SavedGame();
+	copy->load(file, game->getMod(), game->getLanguage());
+	SavedBattleGame *b = copy->getSavedBattle();
+	std::ostringstream d;
+	bool pass = false;
+	if (b)
+	{
+		Tile *t = b->getTile(firePos);
+		BattleUnit *cu = nullptr;
+		for (auto *x : *b->getUnits()) if (x->getId() == u->getId()) cu = x;
+		d << "tile fire/smoke 4/9 -> " << (t ? t->getFire() : -1) << "/" << (t ? t->getSmoke() : -1)
+		  << ", unit burn 3 -> " << (cu ? cu->getFire() : -1);
+		pass = t && t->getFire() == 4 && t->getSmoke() == 9 && cu && cu->getFire() == 3;
+	}
+	else
+	{
+		d << "loaded save has no battle";
+	}
+	d << "; fire-improvements adds no saved fields, so stock OXCE saves load the same way";
+	// deliberately not deleted: ~SavedBattleGame unloads the terrain data the live battle shares
+	(void)copy;
+	report(name, pass, d.str());
+	retire(save, u);
+	extinguish(save, c, 3, 3);
+}
+
+void testBarnFloorCollapses(SavedBattleGame *save)
+{
+	const std::string name = "barn_floor_collapses";
+	Tile *below, *above;
+	if (!findBuildingPair(save, below, above, true))
+	{
+		report(name, false, "no two-storey building with a destructible upper floor");
+		return;
+	}
+	std::ostringstream d;
+	d << "below " << str(below->getPosition()) << ", upper floor fuel " << above->getFuel();
+	// feed the ground-floor fire until the floor above catches
+	int rounds = 0;
+	while (rounds < 30 && above->getFire() == 0)
+	{
+		if (Mod::FIRE_SPREAD_UP_DIVISOR <= 0 && rounds == 5)
+		{
+			// stock fire never climbs: light the upper floor by hand to check the collapse itself
+			above->setFire(above->getFuel() + 1);
+			above->setSmoke(10);
+			d << ", lit upper floor by hand (no upward spread)";
+			break;
+		}
+		below->setFire(20);
+		below->setSmoke(12);
+		save->prepareNewTurn();
+		++rounds;
+	}
+	if (above->getFire() == 0)
+	{
+		d << ", upper floor never caught fire in " << rounds << " rounds";
+		report(name, false, d.str());
+		return;
+	}
+	d << ", upper floor caught after " << rounds << " rounds";
+	// let both fires burn out
+	below->setFire(0);
+	below->setSmoke(0);
+	int burnRounds = 0;
+	while (burnRounds < 15 && above->getFire() > 0)
+	{
+		save->prepareNewTurn();
+		++burnRounds;
+	}
+	bool collapsed = above->getMapData(O_FLOOR) == nullptr;
+	d << ", burned " << burnRounds << " rounds, upper floor " << (collapsed ? "destroyed" : "still there");
+	report(name, collapsed, d.str());
+}
+
 void runStaticTests(SavedBattleGame *save)
 {
 	// big areas first, while the map still has plenty of open ground
@@ -580,7 +733,11 @@ void runStaticTests(SavedBattleGame *save)
 	testEnterIgnite(save, "STR_SILACOID_TERRORIST", false);
 	testLargeUnitEnter(save);
 	testPathPenalty(save);
+	testLargeUnitHitOnce(save);
+	testBurnLengthByArmor(save);
+	testSaveRoundTrip(save);
 	testSpreadUpBuilding(save);
+	testBarnFloorCollapses(save); // last: it destroys part of a building
 }
 
 // ---------------------------------------------------------------- walk test (needs the game loop)
@@ -613,6 +770,7 @@ void planWalks(SavedBattleGame *save)
 		if (u->getFaction() == FACTION_PLAYER && !u->isOut() && u->getArmor()->getSize() == 1) { soldier = u; break; }
 	runner.walks.push_back({ "walk_into_fire_stops", "", soldier, {}, {}, {} });
 	runner.walks.push_back({ "walk_immune_through_fire", "STR_SILACOID_TERRORIST", nullptr, {}, {}, {} });
+	runner.walks.push_back({ "walk_panicking_alien_through_fire", "STR_SECTOID_SOLDIER", nullptr, {}, {}, {}, true, FACTION_HOSTILE });
 }
 
 bool startWalk(BattlescapeState *bs)
@@ -626,7 +784,7 @@ bool startWalk(BattlescapeState *bs)
 	w.dest = c + Position(5, 1, 0);
 	if (!w.unitType.empty())
 	{
-		w.walker = spawn(save, w.unitType, FACTION_PLAYER, w.start);
+		w.walker = spawn(save, w.unitType, w.faction, w.start);
 	}
 	if (!w.walker) { report(w.name, false, "no unit to walk"); return false; }
 	save->setUnitPosition(w.walker, w.start);
@@ -640,7 +798,10 @@ bool startWalk(BattlescapeState *bs)
 	ba.type = BA_WALK;
 	ba.target = w.dest;
 	ba.ignoreSpottedEnemies = true;
+	ba.panicking = w.panicking; // as BattlescapeGame::handlePanickingUnit sets it for a panic flee
+	if (w.panicking) w.walker->setStatusForTest(STATUS_PANICKING); // the flee path is planned while panicking
 	save->getPathfinding()->calculate(w.walker, w.dest, BAM_NORMAL);
+	if (w.panicking) w.walker->setStatusForTest(STATUS_STANDING);
 	if (save->getPathfinding()->getStartDirection() == -1)
 	{
 		unfreezeOthers();
@@ -665,6 +826,13 @@ void finishWalk(SavedBattleGame *save)
 	if (w.walker->isFireImmune())
 	{
 		pass = at == w.dest && !burning; // fire never stops or ignites immune units
+	}
+	else if (w.panicking)
+	{
+		// with firewalls on, a panicking unit runs straight through: catches fire but keeps going.
+		// stock: it routes around the fire like any alien, and just needs to arrive.
+		pass = at == w.dest && (Mod::FIRE_STOP_ON_IGNITE && Mod::FIRE_IGNITE_ON_ENTER >= 100 ? burning : true);
+		d << ", panicking";
 	}
 	else if (Mod::FIRE_IGNITE_ON_ENTER >= 100 && Mod::FIRE_STOP_ON_IGNITE)
 		pass = at == w.fire && burning;
@@ -768,6 +936,11 @@ void trackScene(SavedBattleGame *save, bool force)
 		{
 			t.fireSteps.push_back(p); // stepped onto a burning tile during the alien turn
 		}
+		if (!t.moved && p != t.start)
+		{
+			t.moved = true;
+			t.firstMoveSafe = !(tile && tile->getFire() > 0);
+		}
 		runner.out << "{\"trace\":\"" << t.label << "\",\"turn\":" << save->getTurn()
 			<< ",\"side\":" << (int)save->getSide() << ",\"pos\":" << str(p)
 			<< ",\"tileFire\":" << (tile ? tile->getFire() : 0) << ",\"burning\":" << f
@@ -801,6 +974,11 @@ void setupShow(BattlescapeState *bs)
 	BattleUnit *sil = spawn(save, "STR_SILACOID_TERRORIST", FACTION_HOSTILE, c + Position(11, 4, 0));
 	runner.tracked = { { "sectoid_in_fire", burning, {}, -1 }, { "sectoid_north", s1, {}, -1 },
 		{ "sectoid_south", s2, {}, -1 }, { "silacoid", sil, {}, -1 } };
+	for (BattleUnit *a : { burning, s1, s2 })
+	{
+		save->createItemForUnit(save->getMod()->getItem("STR_PLASMA_PISTOL", true), a);
+		save->createItemForUnit(save->getMod()->getItem("STR_PLASMA_PISTOL_CLIP", true), a);
+	}
 	if (soldier) runner.tracked.push_back({ "soldier", soldier, {}, -1 });
 	for (auto &t : runner.tracked) t.start = t.unit->getPosition();
 	save->revealMap(); // not setDebugMode(): in debug mode the alien turn waits for manual play
@@ -942,6 +1120,18 @@ void think(BattlescapeState *bs)
 	{
 		++runner.showFrame;
 		trackScene(save, runner.showFrame == 1);
+		{
+			bool projectile = false;
+			for (auto *st : bs->getBattleGame()->getStates())
+				if (st && std::string(typeid(*st).name()).find("ProjectileFlyBState") != std::string::npos) projectile = true;
+			const BattleUnit *sel = save->getSelectedUnit();
+			for (auto &t : runner.tracked)
+			{
+				bool now = projectile && sel == t.unit;
+				if (now && !t.shooting) ++t.shots;
+				t.shooting = now;
+			}
+		}
 		if (runner.showFrame == 20)
 		{
 			shot(bs, "show_00_scene");
@@ -973,6 +1163,24 @@ void think(BattlescapeState *bs)
 				if (fears && Mod::FIRE_AI_AVOID_STANDING) pass = pass && t.fireSteps.empty();
 			}
 			report("ai_turn_respects_firewall", pass, d.str());
+			{
+				auto &t = runner.tracked.front(); // sectoid_in_fire
+				std::ostringstream e;
+				const int tuMax = t.unit->getBaseStats()->tu;
+				const bool keptActing = t.shots > 0 || t.unit->getTimeUnits() < tuMax - 8; // more than the one exit step
+				e << "first move " << (t.moved ? (t.firstMoveSafe ? "out of the fire" : "onto fire") : "none")
+				  << ", kept acting " << keptActing << ", shots fired " << t.shots
+				  << ", ended at " << str(t.unit->getPosition()) << " with " << t.unit->getTimeUnits() << "/" << tuMax << " TU";
+				bool ok;
+				if (Mod::FIRE_AI_AVOID_STANDING)
+					ok = t.moved && t.firstMoveSafe && keptActing; // shooting afterwards is the normal AI's choice
+				else
+				{
+					ok = true;
+					e << " (stock: informational)";
+				}
+				report("fire_exit_then_acts", ok, e.str());
+			}
 			finish(bs);
 		}
 		if (runner.showFrame % 3000 == 0)
