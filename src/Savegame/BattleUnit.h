@@ -122,6 +122,7 @@ private:
 	int _kills;
 	int _faceDirection; // used only during strafing moves
 	std::vector<int> _meleeAttackedBy;
+	bool _killedByBurn = false;
 	bool _hitByFire, _hitByAnything, _alreadyExploded;
 	int _fireMaxHit;
 	int _smokeMaxHit;
@@ -786,6 +787,8 @@ public:
 	int rollFireBurnTime() const;
 	/// Try to catch fire from a burning tile the unit just stepped onto. Returns true if newly ignited.
 	bool catchFireFromTerrain(SavedBattleGame *save);
+	/// Set off the death explosion of a unit its own burning just killed (fireTriggersSelfDestruct).
+	void triggerFireSelfDestruct(SavedBattleGame *save);
 	/// Gets original unit's movement type.
 	MovementType getOriginalMovementType() const { return _originalMovementType; }
 	/// Use this function to check the unit's movement type.
