@@ -1610,6 +1610,12 @@ void SavedBattleGame::endTurn()
 		}
 	}
 
+	// units their own burning killed above may explode (fireTriggersSelfDestruct)
+	for (auto* bu : _units)
+	{
+		bu->triggerFireSelfDestruct(this);
+	}
+
 	//scripts update
 	newTurnUpdateScripts();
 
