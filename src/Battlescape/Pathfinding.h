@@ -87,7 +87,6 @@ public:
 	/// Fake cost representing invalid move.
 	static constexpr int INVALID_MOVE_COST = 255;
 	/// Fire penalty used in path search.
-	static constexpr int FIRE_PREVIEW_MOVE_COST = 32;
 
 	static const int DIR_UP = 8;
 	static const int DIR_DOWN = 9;

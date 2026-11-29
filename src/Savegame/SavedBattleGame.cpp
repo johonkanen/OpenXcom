@@ -2422,6 +2422,15 @@ void SavedBattleGame::prepareNewTurn()
 						t->ignite(tileOnFire->getSmoke());
 					}
 				}
+				// fire climbs: the floor of the tile above is the ceiling of this one (fireSpreadUpDivisor)
+				if (Mod::FIRE_SPREAD_UP_DIVISOR > 0)
+				{
+					Tile *above = getTile(tileOnFire->getPosition() + Position(0, 0, 1));
+					if (above)
+					{
+						above->ignite(tileOnFire->getSmoke() / Mod::FIRE_SPREAD_UP_DIVISOR);
+					}
+				}
 			}
 			// fire has burnt out
 			else

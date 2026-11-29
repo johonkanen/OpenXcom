@@ -780,6 +780,12 @@ public:
 	void setEnviSmoke(int damage);
 	/// Calculate smoke and fire damage from environment.
 	void calculateEnviDamage(Mod *mod, SavedBattleGame *save);
+	/// Can fire hurt or ignite this unit at all?
+	bool isFireImmune() const;
+	/// Roll burn time after catching fire (respects fireMinBurnTurns).
+	int rollFireBurnTime() const;
+	/// Try to catch fire from a burning tile the unit just stepped onto. Returns true if newly ignited.
+	bool catchFireFromTerrain(SavedBattleGame *save);
 	/// Gets original unit's movement type.
 	MovementType getOriginalMovementType() const { return _originalMovementType; }
 	/// Use this function to check the unit's movement type.

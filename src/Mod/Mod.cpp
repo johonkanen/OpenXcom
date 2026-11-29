@@ -182,6 +182,15 @@ int Mod::GRAPHS_CURSOR;
 int Mod::DAMAGE_RANGE;
 int Mod::EXPLOSIVE_DAMAGE_RANGE;
 int Mod::FIRE_DAMAGE_RANGE[2];
+int Mod::FIRE_IGNITE_CHANCE;
+int Mod::FIRE_IGNITE_ON_ENTER;
+bool Mod::FIRE_STOP_ON_IGNITE;
+int Mod::FIRE_MIN_BURN_TURNS;
+int Mod::FIRE_AI_PATH_COST;
+bool Mod::FIRE_AI_PATH_COST_SCALED;
+int Mod::FIRE_AI_ESCAPE_PENALTY;
+bool Mod::FIRE_AI_AVOID_STANDING;
+int Mod::FIRE_SPREAD_UP_DIVISOR;
 std::string Mod::DEBRIEF_MUSIC_GOOD;
 std::string Mod::DEBRIEF_MUSIC_BAD;
 int Mod::DIFFICULTY_COEFFICIENT[5];
@@ -254,6 +263,15 @@ void Mod::resetGlobalStatics()
 	EXPLOSIVE_DAMAGE_RANGE = 50;
 	FIRE_DAMAGE_RANGE[0] = 5;
 	FIRE_DAMAGE_RANGE[1] = 10;
+	FIRE_IGNITE_CHANCE = 40;
+	FIRE_IGNITE_ON_ENTER = 0;
+	FIRE_STOP_ON_IGNITE = false;
+	FIRE_MIN_BURN_TURNS = 0;
+	FIRE_AI_PATH_COST = 32;
+	FIRE_AI_PATH_COST_SCALED = false;
+	FIRE_AI_ESCAPE_PENALTY = 40;
+	FIRE_AI_AVOID_STANDING = false;
+	FIRE_SPREAD_UP_DIVISOR = 0;
 	DEBRIEF_MUSIC_GOOD = "GMMARS";
 	DEBRIEF_MUSIC_BAD = "GMMARS";
 
@@ -2737,6 +2755,15 @@ void Mod::loadConstants(const YAML::YamlNodeReader &reader)
 	if (const auto& arrayReader = reader["fireDamageRange"])
 		for (size_t j = 0; j < std::size(FIRE_DAMAGE_RANGE); j++)
 			arrayReader[j].tryReadVal(FIRE_DAMAGE_RANGE[j]);
+	reader.tryRead("fireIgniteChance", FIRE_IGNITE_CHANCE);
+	reader.tryRead("fireIgniteOnEnter", FIRE_IGNITE_ON_ENTER);
+	reader.tryRead("fireStopOnIgnite", FIRE_STOP_ON_IGNITE);
+	reader.tryRead("fireMinBurnTurns", FIRE_MIN_BURN_TURNS);
+	reader.tryRead("fireAiPathCost", FIRE_AI_PATH_COST);
+	reader.tryRead("fireAiPathCostScaled", FIRE_AI_PATH_COST_SCALED);
+	reader.tryRead("fireAiEscapePenalty", FIRE_AI_ESCAPE_PENALTY);
+	reader.tryRead("fireAiAvoidStanding", FIRE_AI_AVOID_STANDING);
+	reader.tryRead("fireSpreadUpDivisor", FIRE_SPREAD_UP_DIVISOR);
 	reader.tryRead("goodDebriefingMusic", DEBRIEF_MUSIC_GOOD);
 	reader.tryRead("badDebriefingMusic", DEBRIEF_MUSIC_BAD);
 	if (const auto& arrayReader = reader["extendedPediaFacilityParams"])

@@ -18,6 +18,7 @@
  */
 #include <list>
 #include <algorithm>
+#include <cmath>
 #include "Pathfinding.h"
 #include "PathfindingOpenSet.h"
 #include "../Savegame/SavedBattleGame.h"
@@ -417,7 +418,11 @@ PathfindingStep Pathfinding::getTUCost(Position startPosition, int direction, co
 		{
 			if (destinationTile[i]->getFire() > 0)
 			{
-				firePenaltyCost = FIRE_PREVIEW_MOVE_COST; // try to find a better path, but don't exclude this path entirely.
+				// try to find a better path, but don't exclude this path entirely.
+				// with fireAiPathCostScaled, units that take little fire damage care less.
+				firePenaltyCost = Mod::FIRE_AI_PATH_COST_SCALED
+					? (int)std::lround(Mod::FIRE_AI_PATH_COST * std::max(0.0f, unit->getArmor()->getDamageModifier(DT_IN)))
+					: Mod::FIRE_AI_PATH_COST;
 			}
 		}
 	}

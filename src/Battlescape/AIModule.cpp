@@ -454,6 +454,12 @@ void AIModule::think(BattleAction *action)
 		_unit->setCharging(0);
 	}
 
+	// get out of fire before doing anything else (fireAiAvoidStanding)
+	if (Mod::FIRE_AI_AVOID_STANDING && leaveFire(action))
+	{
+		return;
+	}
+
 	if (_traceAI)
 	{
 		if (_unit->getFaction() == FACTION_HOSTILE)
@@ -938,6 +944,8 @@ void AIModule::setupAmbush()
 			if (tile == 0 || Position::distance2d(pos, _unit->getPosition()) > 10 || pos.z != _unit->getPosition().z || tile->getDangerous() ||
 				std::find(_reachableWithAttack.begin(), _reachableWithAttack.end(), _save->getTileIndex(pos))  == _reachableWithAttack.end())
 				continue; // just ignore unreachable tiles
+			if (Mod::FIRE_AI_AVOID_STANDING && fearsFire() && isBurningFor(pos))
+				continue; // don't wait in ambush inside fire
 
 			if (_traceAI)
 			{
@@ -1140,7 +1148,7 @@ void AIModule::setupEscape()
 
 	// weights of various factors in choosing a tile to which to withdraw
 	const int EXPOSURE_PENALTY = 10;
-	const int FIRE_PENALTY = 40;
+	const int FIRE_PENALTY = Mod::FIRE_AI_ESCAPE_PENALTY;
 	const int BASE_SYSTEMATIC_SUCCESS = 100;
 	const int BASE_DESPERATE_SUCCESS = 110;
 	const int FAST_PASS_THRESHOLD = 100; // a score that's good enough to quit the while loop early; it's subjective, hand-tuned and may need tweaking
@@ -1316,6 +1324,88 @@ void AIModule::setupEscape()
 		}
 		_escapeAction.type = BA_WALK;
 	}
+}
+
+/**
+ * Is this position burning for us? Checks every tile a large unit would cover.
+ * @param pos Position of the unit's main tile.
+ * @return True if any covered tile is on fire.
+ */
+bool AIModule::isBurningFor(Position pos) const
+{
+	const int size = _unit->getArmor()->getSize();
+	for (int x = 0; x < size; ++x)
+	{
+		for (int y = 0; y < size; ++y)
+		{
+			const Tile *t = _save->getTile(pos + Position(x, y, 0));
+			if (t && t->getFire() > 0)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/**
+ * Should this unit treat burning tiles as dangerous?
+ * Fire-immune units and units flagged avoidsFire: false don't care.
+ * @return True if the unit fears fire.
+ */
+bool AIModule::fearsFire() const
+{
+	return _unit->avoidsFire() && !_unit->isFireImmune();
+}
+
+/**
+ * If we are standing in fire, walk to the nearest reachable tile that is not burning.
+ * Does not end the turn, so the unit can still act afterwards.
+ * @param action Action to fill in.
+ * @return True if a move out of the fire was set up.
+ */
+bool AIModule::leaveFire(BattleAction *action)
+{
+	if (!fearsFire() || !_unit->getArmor()->allowsMoving() || !isBurningFor(_unit->getPosition()))
+	{
+		return false;
+	}
+	const Position here = _unit->getPosition();
+	Position best = here;
+	int bestDist = -1;
+	for (int index : _reachable)
+	{
+		Position pos = _save->getTileCoords(index);
+		const Tile *tile = _save->getTile(pos);
+		if (tile == 0 || pos == here || tile->getDangerous() || isBurningFor(pos))
+		{
+			continue;
+		}
+		const int dz = pos.z - here.z;
+		const int dist = Position::distance2dSq(pos, here) + 9 * dz * dz; // prefer staying on the same level
+		if (bestDist < 0 || dist < bestDist)
+		{
+			bestDist = dist;
+			best = pos;
+		}
+	}
+	if (bestDist < 0)
+	{
+		if (_traceAI)
+		{
+			Log(LOG_INFO) << "Standing in fire, but no reachable tile outside it.";
+		}
+		return false;
+	}
+	if (_traceAI)
+	{
+		Log(LOG_INFO) << "Standing in fire, moving out to " << best;
+	}
+	action->type = BA_WALK;
+	action->target = best;
+	_escapeTUs = 0;
+	_ambushTUs = 0;
+	return true;
 }
 
 /**
@@ -2073,6 +2163,8 @@ bool AIModule::findFirePoint()
 		if (tile == 0  ||
 			std::find(_reachableWithAttack.begin(), _reachableWithAttack.end(), _save->getTileIndex(pos))  == _reachableWithAttack.end())
 			continue;
+		if (Mod::FIRE_AI_AVOID_STANDING && fearsFire() && isBurningFor(pos))
+			continue; // don't shoot from inside fire
 		int score = 0;
 		// i should really make a function for this
 		Position origin = pos.toVoxel() +

@@ -1911,7 +1911,7 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 			float resistance = getArmor()->getDamageModifier(type->ResistType);
 			if (resistance > 0.0)
 			{
-				int burnTime = rand.generate(0, int(5.0f * resistance));
+				int burnTime = std::max(rand.generate(0, int(5.0f * resistance)), Mod::FIRE_MIN_BURN_TURNS);
 				if (std::get<arg_fire>(args.data) < burnTime)
 				{
 					std::get<arg_fire>(args.data) = burnTime; // catch fire and burn
@@ -5390,6 +5390,64 @@ void BattleUnit::setEnviSmoke(int damage)
 }
 
 /**
+ * Can fire hurt or ignite this unit at all?
+ * @return True for fire-based aliens and armor with a zero fire modifier.
+ */
+bool BattleUnit::isFireImmune() const
+{
+	return _specab == SPECAB_BURNFLOOR || _specab == SPECAB_BURN_AND_EXPLODE || getArmor()->getDamageModifier(DT_IN) <= 0.0f;
+}
+
+/**
+ * Roll how many turns this unit burns after catching fire.
+ * Stock roll is 0 to 5 x armor fire modifier, raised to fireMinBurnTurns.
+ * @return Burn time in turns, 0 for fire-immune units.
+ */
+int BattleUnit::rollFireBurnTime() const
+{
+	if (isFireImmune())
+	{
+		return 0;
+	}
+	return std::max(RNG::generate(0, int(5.0f * getArmor()->getDamageModifier(DT_IN))), Mod::FIRE_MIN_BURN_TURNS);
+}
+
+/**
+ * Try to set the unit alight because it stepped onto a burning tile.
+ * Checks every tile a large unit covers. Controlled by fireIgniteOnEnter.
+ * @param save The battle.
+ * @return True if the unit was not burning before and is burning now.
+ */
+bool BattleUnit::catchFireFromTerrain(SavedBattleGame *save)
+{
+	if (Mod::FIRE_IGNITE_ON_ENTER <= 0 || isFireImmune() || isOut())
+	{
+		return false;
+	}
+	bool onFire = false;
+	const int size = getArmor()->getSize();
+	for (int x = 0; x < size && !onFire; ++x)
+	{
+		for (int y = 0; y < size && !onFire; ++y)
+		{
+			const Tile *t = save->getTile(getPosition() + Position(x, y, 0));
+			onFire = t && t->getFire() > 0;
+		}
+	}
+	if (!onFire || !RNG::percent(Mod::FIRE_IGNITE_ON_ENTER))
+	{
+		return false;
+	}
+	const bool wasBurning = getFire() > 0;
+	const int burnTime = std::max(rollFireBurnTime(), 1);
+	if (getFire() < burnTime)
+	{
+		setFire(burnTime);
+	}
+	return !wasBurning && getFire() > 0;
+}
+
+/**
  * Calculate smoke and fire damage from environment.
  */
 void BattleUnit::calculateEnviDamage(Mod *mod, SavedBattleGame *save)
@@ -5399,9 +5457,9 @@ void BattleUnit::calculateEnviDamage(Mod *mod, SavedBattleGame *save)
 		_hitByFire = true;
 		damage(Position(0, 0, 0), _fireMaxHit, mod->getDamageType(DT_IN), save, { });
 		// try to set the unit on fire.
-		if (RNG::percent(40 * getArmor()->getDamageModifier(DT_IN)))
+		if (RNG::percent(Mod::FIRE_IGNITE_CHANCE * getArmor()->getDamageModifier(DT_IN)))
 		{
-			int burnTime = RNG::generate(0, int(5.0f * getArmor()->getDamageModifier(DT_IN)));
+			int burnTime = rollFireBurnTime();
 			if (getFire() < burnTime)
 			{
 				setFire(burnTime);

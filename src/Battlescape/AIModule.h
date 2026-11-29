@@ -104,6 +104,12 @@ public:
 	void setupAttack();
 	/// setup an escape objective.
 	void setupEscape();
+	/// Is this position burning for us (checks every tile a large unit would cover)?
+	bool isBurningFor(Position pos) const;
+	/// Should this unit treat burning tiles as places to get out of?
+	bool fearsFire() const;
+	/// If standing in fire, walk to the nearest reachable tile that is not burning.
+	bool leaveFire(BattleAction *action);
 	/// count how many xcom/civilian units are known to this unit.
 	int countKnownTargets() const;
 	/// count how many known XCom units are able to see this unit.
