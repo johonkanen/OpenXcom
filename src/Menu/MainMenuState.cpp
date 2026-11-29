@@ -17,6 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "MainMenuState.h"
+#include "../Battlescape/FireTest.h"
 #include <sstream>
 #include "../version.h"
 #include "../Engine/Game.h"
@@ -242,6 +243,11 @@ MainMenuState::MainMenuState(bool updateCheck)
 void MainMenuState::init()
 {
 	State::init();
+	if (FireTest::requested())
+	{
+		FireTest::startBattle(_game);
+		return;
+	}
 	if (Options::getLoadLastSave() && !Options::getLoadThisSave().empty())
 	{
 		Log(LOG_INFO) << "Loading saved game passed as parameter";
