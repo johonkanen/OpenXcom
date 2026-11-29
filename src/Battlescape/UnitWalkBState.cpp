@@ -238,7 +238,7 @@ void UnitWalkBState::think()
 				return cancelCurentMove();
 			}
 			// catching fire stops the move, except for panicking units running blindly
-			if (caughtFire && Mod::FIRE_STOP_ON_IGNITE && _parent->getPanicHandled())
+			if (caughtFire && Mod::FIRE_STOP_ON_IGNITE && _parent->getPanicHandled() && !_action.panicking)
 			{
 				return cancelCurentMove();
 			}

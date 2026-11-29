@@ -79,6 +79,7 @@ struct BattleAction : BattleActionCost
 	bool run = false;
 	bool sneak = false;
 	bool ignoreSpottedEnemies = false;
+	bool panicking = false; // a panicked unit running blindly (fire does not stop it)
 	bool kneel = false;
 	int diff;
 	int autoShotCounter;
