@@ -758,7 +758,7 @@ void testFireReactions(SavedBattleGame *save)
 	std::ostringstream d;
 	bool pass = true;
 	// mode indexes: 0 patrol, 1 ambush, 2 combat, 3 escape
-	for (std::string t : { "STR_SECTOID_SOLDIER", "STR_SNAKEMAN_SOLDIER", "STR_MUTON_SOLDIER", "STR_FLOATER_SOLDIER" })
+	for (std::string t : { "STR_SECTOID_SOLDIER", "STR_SNAKEMAN_SOLDIER", "STR_MUTON_SOLDIER", "STR_FLOATER_SOLDIER", "STR_CHRYSSALID_TERRORIST", "STR_REAPER_TERRORIST" })
 	{
 		ModeShare calm = decideModes(save, t, false, alienPos, target);
 		ModeShare hot = decideModes(save, t, true, alienPos, target);
