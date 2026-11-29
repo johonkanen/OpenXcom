@@ -23,6 +23,7 @@
 #include <set>
 #include <functional>
 #include <typeinfo>
+#include <cstdlib>
 #include "../Engine/Game.h"
 #include "../Engine/Screen.h"
 #include "../Engine/Options.h"
@@ -83,10 +84,13 @@ struct Runner
 	Phase phase = Phase::Off;
 	int passed = 0, failed = 0;
 	std::set<int> usedTiles;
-	// walk test state
-	BattleUnit *walker = nullptr;
-	Position walkStart, walkFire, walkDest;
+	// walk tests (need the game loop): one case at a time
+	struct WalkCase { std::string name; std::string unitType; BattleUnit *walker; Position start, fire, dest; };
+	std::vector<WalkCase> walks;
+	size_t walkIndex = 0;
+	std::vector<std::pair<BattleUnit*, int>> frozenTUs;
 	int waitFrames = 0;
+	Uint32 walkStartTicks = 0;
 };
 
 Runner runner;
@@ -207,6 +211,7 @@ void burn(SavedBattleGame *save, Position p, int turns = 5, int smoke = 10)
 
 void extinguish(SavedBattleGame *save, Position corner, int w, int h)
 {
+	runner.usedTiles.clear(); // the patch is clean again and its units are retired: later tests may reuse it
 	for (int dy = -1; dy <= h; ++dy)
 		for (int dx = -1; dx <= w; ++dx)
 		{
@@ -439,9 +444,118 @@ void testSpreadUp(SavedBattleGame *save)
 	above->setFire(0); above->setSmoke(0);
 }
 
+void testFirePointAvoidsFire(SavedBattleGame *save)
+{
+	const std::string name = "fire_point_avoids_fire";
+	const int w = 9, h = 13;
+	Position c;
+	if (!findOpenArea(save, w, h, c)) { report(name, false, "no open area"); return; }
+	BattleUnit *target = nullptr;
+	for (auto *u : *save->getUnits())
+		if (u->getFaction() == FACTION_PLAYER && !u->isOut() && u->getArmor()->getSize() == 1) { target = u; break; }
+	if (!target) { report(name, false, "no soldier"); return; }
+	Position alienPos = c + Position(4, 3, 0);
+	Position oldTargetPos = target->getPosition();
+	save->setUnitPosition(target, c + Position(4, 11, 0));
+	target->setTurnsSinceSpottedByFaction(FACTION_HOSTILE, 0); // the aliens know where the soldier is
+	BattleUnit *u = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, alienPos);
+	const Mod *mod = save->getMod();
+	save->createItemForUnit(mod->getItem("STR_PLASMA_PISTOL", true), u);
+	save->createItemForUnit(mod->getItem("STR_PLASMA_PISTOL_CLIP", true), u);
+	BattleItem *weapon = u->getMainHandWeapon(false);
+	// everything within 3 tiles burns except the alien's own tile: the only cheap firing spots are in the fire
+	for (int dy = -3; dy <= 3; ++dy)
+		for (int dx = -3; dx <= 3; ++dx)
+			if (dx || dy) burn(save, alienPos + Position(dx, dy, 0), 10, 10);
+	Position spot;
+	bool found = weapon && u->getAIModule()->testFindFirePoint(spot);
+	Tile *t = found ? save->getTile(spot) : nullptr;
+	bool spotBurning = t && t->getFire() > 0;
+	std::ostringstream d;
+	d << "weapon " << (weapon ? "yes" : "no") << ", target " << str(target->getPosition());
+	if (found) d << ", picked " << str(spot) << (spotBurning ? " (burning)" : " (safe)");
+	else d << ", no firing spot chosen";
+	bool pass;
+	if (Mod::FIRE_AI_AVOID_STANDING)
+		pass = weapon && !spotBurning;
+	else
+	{
+		pass = weapon != nullptr && found; // stock AI happily shoots from fire; only check that a spot was chosen
+		d << " (stock: informational)";
+	}
+	report(name, pass, d.str());
+	retire(save, u);
+	save->setUnitPosition(target, oldTargetPos);
+	extinguish(save, c, w, h);
+}
+
+void testSpreadUpBuilding(SavedBattleGame *save)
+{
+	// a ground-floor tile inside a two-storey building: walls or furniture on it, burnable floor
+	// above, and at least 3 of its 4 neighbours also roofed - i.e. not an edge or an awning
+	Tile *below = nullptr, *above = nullptr;
+	int bestScore = -1;
+	for (int i = 0; i < save->getMapSizeXYZ(); ++i)
+	{
+		Tile *t = save->getTile(i);
+		Position p = t->getPosition();
+		if (p.z != 0 || p.x < 1 || p.y < 1 || p.x >= save->getMapSizeX() - 1 || p.y >= save->getMapSizeY() - 1) continue;
+		if (!t->getMapData(O_FLOOR) || t->getFlammability() == 255 || !t->getFuel()) continue;
+		if (!t->getMapData(O_OBJECT) && !t->getMapData(O_WESTWALL) && !t->getMapData(O_NORTHWALL)) continue;
+		Tile *u = save->getTile(p + Position(0, 0, 1));
+		if (!u || !u->getMapData(O_FLOOR) || u->getFlammability() == 255 || !u->getFuel() || u->getFire()) continue;
+		int roofed = 0;
+		for (int dir = 0; dir <= 6; dir += 2)
+		{
+			Position v;
+			Pathfinding::directionToVector(dir, &v);
+			Tile *n = save->getTile(p + v + Position(0, 0, 1));
+			if (n && n->getMapData(O_FLOOR)) ++roofed;
+		}
+		if (roofed < 3) continue;
+		int score = roofed * 10 + (t->getMapData(O_OBJECT) ? 1 : 0);
+		if (score > bestScore) { bestScore = score; below = t; above = u; }
+	}
+	if (!below)
+	{
+		report("spread_up_building", false, "no suitable two-storey building on this map");
+		return;
+	}
+	// one round of fire per trial, upper floor reset each time: measure how often fire climbs
+	const int trials = 200, smoke = 12;
+	int caught = 0;
+	for (int i = 0; i < trials; ++i)
+	{
+		above->setFire(0);
+		above->setSmoke(0);
+		below->setFire(20);
+		below->setSmoke(smoke);
+		save->prepareNewTurn();
+		if (above->getFire() > 0) ++caught;
+	}
+	// Tile::ignite: chance = power - flammability/10 + 15 (%), power = smoke / divisor
+	int expected = 0;
+	if (Mod::FIRE_SPREAD_UP_DIVISOR > 0)
+	{
+		expected = std::max(0, std::min(100, smoke / Mod::FIRE_SPREAD_UP_DIVISOR - above->getFlammability() / 10 + 15));
+	}
+	const int measured = caught * 100 / trials;
+	std::ostringstream d;
+	d << "inside building at " << str(below->getPosition()) << " (floor flam " << below->getFlammability()
+	  << ", fuel " << below->getFuel() << " -> a fire here burns ~" << below->getFuel() + 1 << " rounds"
+	  << "), upper floor flam " << above->getFlammability() << " fuel " << above->getFuel()
+	  << ", fireSpreadUpDivisor " << Mod::FIRE_SPREAD_UP_DIVISOR
+	  << ": climbed in " << caught << "/" << trials << " rounds = " << measured << "% per round (formula " << expected << "%)";
+	bool pass = Mod::FIRE_SPREAD_UP_DIVISOR > 0 ? std::abs(measured - expected) <= 7 && caught > 0 : caught == 0;
+	report("spread_up_building", pass, d.str());
+	below->setFire(0); below->setSmoke(0);
+	above->setFire(0); above->setSmoke(0);
+}
+
 void runStaticTests(SavedBattleGame *save)
 {
 	// big areas first, while the map still has plenty of open ground
+	testFirePointAvoidsFire(save);
 	testPathAroundFirewall(save);
 	if (Mod::FIRE_AI_AVOID_STANDING)
 	{
@@ -455,64 +569,101 @@ void runStaticTests(SavedBattleGame *save)
 	testEnterIgnite(save, "STR_SILACOID_TERRORIST", false);
 	testLargeUnitEnter(save);
 	testPathPenalty(save);
-	testSpreadUp(save);
+	testSpreadUpBuilding(save);
 }
 
 // ---------------------------------------------------------------- walk test (needs the game loop)
 
-bool startWalkTest(BattlescapeState *bs)
+void freezeOthers(SavedBattleGame *save, BattleUnit *walker)
 {
-	SavedBattleGame *save = bs->getGame()->getSavedGame()->getSavedBattle();
-	Position c;
-	if (!findOpenArea(save, 7, 3, c)) { report("walk_into_fire_stops", false, "no open area"); return false; }
+	// no reaction fire during scripted walks: everyone else gets 0 TU until the walk is done
+	runner.frozenTUs.clear();
 	for (auto *u : *save->getUnits())
 	{
-		if (u->getFaction() == FACTION_PLAYER && !u->isOut() && u->getArmor()->getSize() == 1)
-		{
-			runner.walker = u;
-			break;
-		}
+		if (u == walker || u->isOut()) continue;
+		runner.frozenTUs.push_back({ u, u->getTimeUnits() });
+		u->setTimeUnits(0);
 	}
-	if (!runner.walker) { report("walk_into_fire_stops", false, "no soldier"); return false; }
-	runner.walkStart = c + Position(1, 1, 0);
-	runner.walkFire = c + Position(3, 1, 0);
-	runner.walkDest = c + Position(5, 1, 0);
-	save->setUnitPosition(runner.walker, runner.walkStart);
-	runner.walker->setFire(0);
-	runner.walker->setTimeUnits(runner.walker->getBaseStats()->tu);
-	burn(save, runner.walkFire);
+}
+
+void unfreezeOthers()
+{
+	for (auto &f : runner.frozenTUs) f.first->setTimeUnits(f.second);
+	runner.frozenTUs.clear();
+}
+
+/// Queue the walk cases. Each walks 4 tiles in a straight line with one burning tile in the middle.
+void planWalks(SavedBattleGame *save)
+{
+	runner.walks.clear();
+	runner.walkIndex = 0;
+	BattleUnit *soldier = nullptr;
+	for (auto *u : *save->getUnits())
+		if (u->getFaction() == FACTION_PLAYER && !u->isOut() && u->getArmor()->getSize() == 1) { soldier = u; break; }
+	runner.walks.push_back({ "walk_into_fire_stops", "", soldier, {}, {}, {} });
+	runner.walks.push_back({ "walk_immune_through_fire", "STR_SILACOID_TERRORIST", nullptr, {}, {}, {} });
+}
+
+bool startWalk(BattlescapeState *bs)
+{
+	SavedBattleGame *save = bs->getGame()->getSavedGame()->getSavedBattle();
+	auto &w = runner.walks[runner.walkIndex];
+	Position c;
+	if (!findOpenArea(save, 7, 3, c)) { report(w.name, false, "no open area"); return false; }
+	w.start = c + Position(1, 1, 0);
+	w.fire = c + Position(3, 1, 0);
+	w.dest = c + Position(5, 1, 0);
+	if (!w.unitType.empty())
+	{
+		w.walker = spawn(save, w.unitType, FACTION_PLAYER, w.start);
+	}
+	if (!w.walker) { report(w.name, false, "no unit to walk"); return false; }
+	save->setUnitPosition(w.walker, w.start);
+	w.walker->setFire(0);
+	w.walker->setTimeUnits(w.walker->getBaseStats()->tu);
+	burn(save, w.fire);
+	freezeOthers(save, w.walker);
 
 	BattleAction ba;
-	ba.actor = runner.walker;
+	ba.actor = w.walker;
 	ba.type = BA_WALK;
-	ba.target = runner.walkDest;
+	ba.target = w.dest;
 	ba.ignoreSpottedEnemies = true;
-	save->getPathfinding()->calculate(runner.walker, runner.walkDest, BAM_NORMAL);
+	save->getPathfinding()->calculate(w.walker, w.dest, BAM_NORMAL);
 	if (save->getPathfinding()->getStartDirection() == -1)
 	{
-		report("walk_into_fire_stops", false, "no path");
+		unfreezeOthers();
+		report(w.name, false, "no path");
 		return false;
 	}
 	bs->getBattleGame()->statePushBack(new UnitWalkBState(bs->getBattleGame(), ba));
+	runner.walkStartTicks = SDL_GetTicks();
 	return true;
 }
 
-void finishWalkTest(SavedBattleGame *save)
+void finishWalk(SavedBattleGame *save)
 {
-	Position at = runner.walker->getPosition();
+	unfreezeOthers();
+	auto &w = runner.walks[runner.walkIndex];
+	Position at = w.walker->getPosition();
+	bool burning = w.walker->getFire() > 0;
 	std::ostringstream d;
-	d << "start " << str(runner.walkStart) << ", fire " << str(runner.walkFire) << ", dest " << str(runner.walkDest)
-	  << ", stopped at " << str(at) << ", burn " << runner.walker->getFire()
-	  << ", fireStopOnIgnite " << Mod::FIRE_STOP_ON_IGNITE;
-	bool burning = runner.walker->getFire() > 0;
+	d << w.walker->getType() << " start " << str(w.start) << ", fire " << str(w.fire) << ", dest " << str(w.dest)
+	  << ", ended at " << str(at) << ", burn " << w.walker->getFire();
 	bool pass;
-	if (Mod::FIRE_IGNITE_ON_ENTER >= 100 && Mod::FIRE_STOP_ON_IGNITE)
-		pass = at == runner.walkFire && burning;
+	if (w.walker->isFireImmune())
+	{
+		pass = at == w.dest && !burning; // fire never stops or ignites immune units
+	}
+	else if (Mod::FIRE_IGNITE_ON_ENTER >= 100 && Mod::FIRE_STOP_ON_IGNITE)
+		pass = at == w.fire && burning;
 	else if (Mod::FIRE_IGNITE_ON_ENTER >= 100)
-		pass = at == runner.walkDest && burning;
+		pass = at == w.dest && burning;
 	else
-		pass = at == runner.walkDest;
-	report("walk_into_fire_stops", pass, d.str());
+		pass = at == w.dest;
+	d << ", fireStopOnIgnite " << Mod::FIRE_STOP_ON_IGNITE;
+	report(w.name, pass, d.str());
+	if (!w.unitType.empty()) retire(save, w.walker);
 }
 
 std::string outDir()
@@ -776,20 +927,31 @@ void think(BattlescapeState *bs)
 	}
 	case Phase::WalkStart:
 		if (bs->getBattleGame()->isBusy()) break;
-		runner.phase = startWalkTest(bs) ? Phase::WalkWait : Phase::Done;
+		if (runner.walks.empty()) planWalks(save);
+		if (runner.walkIndex >= runner.walks.size())
+		{
+			finish(bs);
+			break;
+		}
 		runner.waitFrames = 0;
-		if (runner.phase == Phase::Done) finish(bs);
+		if (startWalk(bs))
+			runner.phase = Phase::WalkWait;
+		else
+			++runner.walkIndex;
 		break;
 	case Phase::WalkWait:
 		if (++runner.waitFrames > 3 && !bs->getBattleGame()->isBusy() && bs->getBattleGame()->getStates().empty())
 		{
-			finishWalkTest(save);
-			finish(bs);
+			finishWalk(save);
+			++runner.walkIndex;
+			runner.phase = Phase::WalkStart;
 		}
-		else if (runner.waitFrames > 2000)
+		else if (SDL_GetTicks() - runner.walkStartTicks > 20000)
 		{
-			report("walk_into_fire_stops", false, "timed out waiting for the walk to finish");
-			finish(bs);
+			unfreezeOthers();
+			report(runner.walks[runner.walkIndex].name, false, "timed out waiting for the walk to finish");
+			++runner.walkIndex;
+			runner.phase = Phase::WalkStart;
 		}
 		break;
 	default:

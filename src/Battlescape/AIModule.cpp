@@ -1409,6 +1409,30 @@ bool AIModule::leaveFire(BattleAction *action)
 }
 
 /**
+ * Test hook (fire-tests branch only): set up the unit's weapon and reachable tiles the
+ * way think() does for a rifle-type unit, then run findFirePoint().
+ * @param spot Receives the chosen firing position.
+ * @return True if a firing position was chosen.
+ */
+bool AIModule::testFindFirePoint(Position &spot)
+{
+	BattleItem *weapon = _unit->getMainHandWeapon(false);
+	if (!weapon)
+	{
+		return false;
+	}
+	_attackAction.diff = _save->getBattleState()->getGame()->getSavedGame()->getDifficultyCoefficient();
+	_attackAction.actor = _unit;
+	_attackAction.weapon = weapon;
+	_attackAction.run = false;
+	_reachable = _save->getPathfinding()->findReachable(_unit, BattleActionCost());
+	_reachableWithAttack = _save->getPathfinding()->findReachable(_unit, BattleActionCost(BA_SNAPSHOT, _unit, weapon));
+	bool found = findFirePoint();
+	spot = _attackAction.target;
+	return found;
+}
+
+/**
  * Counts how many targets, both xcom and civilian are known to this unit
  * @return how many targets are known to us.
  */
