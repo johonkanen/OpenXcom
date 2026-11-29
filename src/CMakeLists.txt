@@ -83,6 +83,7 @@ set ( battlescape_src
   Battlescape/BattleState.cpp
   Battlescape/BriefingLightState.cpp
   Battlescape/BriefingState.cpp
+  Battlescape/FireTest.cpp
   Battlescape/Camera.cpp
   Battlescape/CannotReequipState.cpp
   Battlescape/CommendationLateState.cpp

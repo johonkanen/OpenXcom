@@ -24,6 +24,7 @@
 #include "Map.h"
 #include "Camera.h"
 #include "BattlescapeState.h"
+#include "FireTest.h"
 #include "AbortMissionState.h"
 #include "TileEngine.h"
 #include "ActionMenuState.h"
@@ -872,6 +873,7 @@ void BattlescapeState::think()
 			}
 			_animTimer->think(this, 0);
 			_gameTimer->think(this, 0);
+			FireTest::think(this);
 			if (popped)
 			{
 				_battleGame->handleNonTargetAction();
