@@ -2468,6 +2468,21 @@ void SavedBattleGame::prepareNewTurn()
 						}
 					}
 				}
+				// walls with fuel (crop rows, hedges, wooden fences) burn too; stock skips them, so they relight forever (fireBurnsWalls)
+				if (Mod::FIRE_BURNS_WALLS)
+				{
+					for (TilePart part : { O_WESTWALL, O_NORTHWALL })
+					{
+						MapData *wall = tileOnFire->getMapData(part);
+						if (wall && wall->getFuel() > 0 && wall->getFlammable() != 255 && wall->getArmor() != 255)
+						{
+							if (tileOnFire->destroy(part, getObjectiveType()))
+							{
+								addDestroyedObjective();
+							}
+						}
+					}
+				}
 				getTileEngine()->applyGravity(tileOnFire);
 			}
 		}

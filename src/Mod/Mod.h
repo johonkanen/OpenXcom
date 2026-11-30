@@ -460,6 +460,7 @@ public:
 	static int FIRE_SPREAD_UP_BONUS;      // flat % added to the upward ignite chance (needs FIRE_SPREAD_UP_DIVISOR > 0)
 	static int FIRE_SPREAD_BONUS;         // flat % added to the sideways ignite chance of fire spreading to neighbour tiles (0 = stock)
 	static int FIRE_BURN_TIME_PERCENT;    // fuel is scaled by this when a tile catches fire: burns fuel * % / 100 + 1 rounds (100 = stock)
+	static bool FIRE_BURNS_WALLS;         // a burnt-out fire also destroys the tile's flammable walls (crop rows, hedges, fences); stock leaves them to relight forever
 	static int FIRE_INCENDIARY_MIN_TURNS; // tiles hit by incendiary damage burn at least this many rounds, even without fuel (0 = stock)
 	static std::string DEBRIEF_MUSIC_GOOD;
 	static std::string DEBRIEF_MUSIC_BAD;
