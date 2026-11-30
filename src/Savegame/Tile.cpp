@@ -20,6 +20,7 @@
 #include <algorithm>
 #include "../Mod/MapData.h"
 #include "../Mod/MapDataSet.h"
+#include "../Mod/Mod.h"
 #include "../Engine/SurfaceSet.h"
 #include "../Engine/Surface.h"
 #include "../Engine/RNG.h"
@@ -643,6 +644,14 @@ int Tile::getFuel() const
 }
 
 
+/**
+ * Rounds a fire burns on the given fuel: fuel * fireBurnTimePercent / 100 + 1 (stock: fuel + 1).
+ */
+int Tile::burnTurns(int fuel)
+{
+	return std::max(0, fuel) * Mod::FIRE_BURN_TIME_PERCENT / 100 + 1;
+}
+
 /*
  * Flammability of the particular part of the tile
  * @return Flammability : the lower the value, the higher the chance the tile/object catches fire.
@@ -680,7 +689,7 @@ void Tile::ignite(int power)
 			{
 				_smoke = 15 - Clamp(getFlammability() / 10, 1, 12);
 				_overlaps = 1;
-				_fire = getFuel() + 1;
+				_fire = burnTurns(getFuel());
 				_animationOffset = RNG::generate(0,3);
 			}
 		}
