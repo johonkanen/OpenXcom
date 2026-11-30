@@ -2920,9 +2920,12 @@ int TileEngine::hitTile(Tile* tile, int damage, const RuleDamageType* type)
 			if (tile->getFire() == 0 && (tile->getMapData(O_FLOOR) || tile->getMapData(O_OBJECT)))
 			{
 				if (damage >= type->FireThreshold * 2)
-					tile->setFire(tile->getFuel() + 1); // for FireThreshold == 0
+					tile->setFire(Tile::burnTurns(tile->getFuel())); // for FireThreshold == 0
 				else
-					tile->setFire(tile->getFuel() * (damage - type->FireThreshold) / type->FireThreshold + 1);
+					tile->setFire(Tile::burnTurns(tile->getFuel() * (damage - type->FireThreshold) / type->FireThreshold));
+				// incendiary fire burns a minimum time even on bare ground, so it can light up the night (fireIncendiaryMinTurns)
+				if (type->ResistType == DT_IN && tile->getFire() < Mod::FIRE_INCENDIARY_MIN_TURNS)
+					tile->setFire(Mod::FIRE_INCENDIARY_MIN_TURNS);
 				tile->setSmoke(std::max(1, std::min(15 - (tile->getFlammability() / 10), 12)));
 				return 2;
 			}
@@ -3573,7 +3576,7 @@ bool TileEngine::detonate(Tile* tile, int explosive)
 		TilePart currentpart = parts[i], currentpart2;
 		int diemcd;
 		fireProof = tiles[i]->getFlammability(currentpart);
-		fuel = tiles[i]->getFuel(currentpart) + 1;
+		fuel = Tile::burnTurns(tiles[i]->getFuel(currentpart));
 		// get the volume of the object by checking it's loftemps objects.
 		for (int j = 0; j < 12; j++)
 		{
@@ -3618,7 +3621,7 @@ bool TileEngine::detonate(Tile* tile, int explosive)
 			if (tiles[i]->getMapData(currentpart)) // take new values
 			{
 				fireProof = tiles[i]->getFlammability(currentpart);
-				fuel = tiles[i]->getFuel(currentpart) + 1;
+				fuel = Tile::burnTurns(tiles[i]->getFuel(currentpart));
 			}
 		}
 		// set tile on fire

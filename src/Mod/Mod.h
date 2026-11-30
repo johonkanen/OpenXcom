@@ -458,6 +458,9 @@ public:
 	static int FIRE_SPREAD_UP_DIVISOR;    // >0: fire also tries to ignite the tile above with smoke / divisor
 	static bool FIRE_TRIGGERS_SELF_DESTRUCT; // units that explode on death (Cyberdisc) also explode when fire kills them
 	static int FIRE_SPREAD_UP_BONUS;      // flat % added to the upward ignite chance (needs FIRE_SPREAD_UP_DIVISOR > 0)
+	static int FIRE_SPREAD_BONUS;         // flat % added to the sideways ignite chance of fire spreading to neighbour tiles (0 = stock)
+	static int FIRE_BURN_TIME_PERCENT;    // fuel is scaled by this when a tile catches fire: burns fuel * % / 100 + 1 rounds (100 = stock)
+	static int FIRE_INCENDIARY_MIN_TURNS; // tiles hit by incendiary damage burn at least this many rounds, even without fuel (0 = stock)
 	static std::string DEBRIEF_MUSIC_GOOD;
 	static std::string DEBRIEF_MUSIC_BAD;
 	static int DIFFICULTY_COEFFICIENT[5];

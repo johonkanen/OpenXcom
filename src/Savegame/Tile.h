@@ -359,6 +359,8 @@ public:
 	int getFlammability() const;
 	/// Get turns to burn
 	int getFuel() const;
+	/// Rounds a fire burns on this much fuel: fuel * fireBurnTimePercent / 100 + 1 (stock: fuel + 1).
+	static int burnTurns(int fuel);
 	/// Get flammability of part.
 	int getFlammability(TilePart part) const;
 	/// Get turns to burn of part
