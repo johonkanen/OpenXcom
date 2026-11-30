@@ -195,6 +195,7 @@ int Mod::FIRE_SPREAD_UP_BONUS;
 int Mod::FIRE_SPREAD_BONUS;
 int Mod::FIRE_BURN_TIME_PERCENT;
 int Mod::FIRE_INCENDIARY_MIN_TURNS;
+bool Mod::FIRE_BURNS_WALLS;
 bool Mod::FIRE_TRIGGERS_SELF_DESTRUCT;
 std::string Mod::DEBRIEF_MUSIC_GOOD;
 std::string Mod::DEBRIEF_MUSIC_BAD;
@@ -281,6 +282,7 @@ void Mod::resetGlobalStatics()
 	FIRE_SPREAD_BONUS = 0;
 	FIRE_BURN_TIME_PERCENT = 100;
 	FIRE_INCENDIARY_MIN_TURNS = 0;
+	FIRE_BURNS_WALLS = false;
 	FIRE_TRIGGERS_SELF_DESTRUCT = false;
 	DEBRIEF_MUSIC_GOOD = "GMMARS";
 	DEBRIEF_MUSIC_BAD = "GMMARS";
@@ -2778,6 +2780,7 @@ void Mod::loadConstants(const YAML::YamlNodeReader &reader)
 	reader.tryRead("fireSpreadBonus", FIRE_SPREAD_BONUS);
 	reader.tryRead("fireBurnTimePercent", FIRE_BURN_TIME_PERCENT);
 	reader.tryRead("fireIncendiaryMinTurns", FIRE_INCENDIARY_MIN_TURNS);
+	reader.tryRead("fireBurnsWalls", FIRE_BURNS_WALLS);
 	reader.tryRead("fireTriggersSelfDestruct", FIRE_TRIGGERS_SELF_DESTRUCT);
 	reader.tryRead("goodDebriefingMusic", DEBRIEF_MUSIC_GOOD);
 	reader.tryRead("badDebriefingMusic", DEBRIEF_MUSIC_BAD);
