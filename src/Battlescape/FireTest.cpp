@@ -17,6 +17,8 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "FireTest.h"
+#include <algorithm>
+#include "../Mod/RuleDamageType.h"
 #include <fstream>
 #include <sstream>
 #include <vector>
@@ -148,7 +150,7 @@ bool usableTile(SavedBattleGame *save, Position p)
 
 /// Find a w x h patch of flat ground on level 0, away from live units, and clear it
 /// (remove crops, fences and walls) so every scenario starts from the same open field.
-bool findOpenArea(SavedBattleGame *save, int w, int h, Position &corner)
+bool findOpenArea(SavedBattleGame *save, int w, int h, Position &corner, bool clear = true)
 {
 	const int margin = 2;
 	for (int y = margin; y + h + margin < save->getMapSizeY(); ++y)
@@ -175,6 +177,7 @@ bool findOpenArea(SavedBattleGame *save, int w, int h, Position &corner)
 				{
 					Position p(x + dx, y + dy, 0);
 					runner.usedTiles.insert(save->getTileIndex(p));
+					if (!clear) continue;
 					Tile *t = save->getTile(p);
 					t->setMapData(nullptr, -1, -1, O_OBJECT);
 					t->setMapData(nullptr, -1, -1, O_WESTWALL);
@@ -774,6 +777,82 @@ void testFireReactions(SavedBattleGame *save)
 	extinguish(save, c, 9, 11);
 }
 
+/// An incendiary grenade lands in a crop field (crops left standing). Every tile in its blast circle takes
+/// incendiary damage through TileEngine::hitTile, the same call an explosion makes; then rounds pass.
+/// Reports how long the blast area stays lit (fire = light radius 9 at night) and how the fire grows.
+void testIncendiaryFlare(SavedBattleGame *save)
+{
+	const std::string name = "incendiary_flare_and_spread";
+	const int radius = 3;
+	Position c;
+	if (!findOpenArea(save, 2 * radius + 1, 2 * radius + 1, c, false)) { report(name, false, "no field"); return; }
+	Position centre = c + Position(radius, radius, 0);
+	for (int i = 0; i < save->getMapSizeX() * save->getMapSizeY() * save->getMapSizeZ(); ++i)
+	{
+		save->getTile(i)->setFire(0); // earlier tests may have left fires elsewhere on the map
+		save->getTile(i)->setSmoke(0);
+	}
+	int crops = 0, fuelSum = 0;
+	for (int dy = -radius - 3; dy <= radius + 3; ++dy)
+		for (int dx = -radius - 3; dx <= radius + 3; ++dx)
+		{
+			Tile *t = save->getTile(centre + Position(dx, dy, 0));
+			if (!t) continue;
+			if (t->getMapData(O_OBJECT)) ++crops;
+			fuelSum += t->getFuel();
+		}
+	const RuleDamageType *dt = save->getMod()->getDamageType(DT_IN);
+	std::vector<Tile*> blast;
+	for (int dy = -radius; dy <= radius; ++dy)
+		for (int dx = -radius; dx <= radius; ++dx)
+			if (dx * dx + dy * dy <= radius * radius)
+			{
+				Tile *t = save->getTile(centre + Position(dx, dy, 0));
+				if (t) { save->getTileEngine()->hitTile(t, 60, dt); blast.push_back(t); }
+			}
+	auto countBurning = [&](int &blastLit, int &outside)
+	{
+		blastLit = 0; outside = 0;
+		for (int i = 0; i < save->getMapSizeX() * save->getMapSizeY() * save->getMapSizeZ(); ++i)
+		{
+			Tile *t = save->getTile(i);
+			if (!t->getFire()) continue;
+			if (std::find(blast.begin(), blast.end(), t) != blast.end()) ++blastLit; else ++outside;
+		}
+	};
+	std::ostringstream d;
+	d << "fireBurnTimePercent " << Mod::FIRE_BURN_TIME_PERCENT << ", fireIncendiaryMinTurns " << Mod::FIRE_INCENDIARY_MIN_TURNS
+	  << ", fireSpreadBonus " << Mod::FIRE_SPREAD_BONUS << "; field around blast: " << crops << "/169 tiles with crops or objects, mean fuel "
+	  << fuelSum / 169.0 << "; burning tiles (blast area of " << blast.size() << " + spread outside) by round:";
+	int litRounds = 0, minBlastLit = 1000;
+	for (int round = 0; round < 10; ++round)
+	{
+		int b, o;
+		countBurning(b, o);
+		d << " " << b << "+" << o;
+		if (b == 0 && o == 0) break;
+		if (b * 2 >= (int)blast.size()) ++litRounds; // at least half the blast circle still burning
+		if (round < Mod::FIRE_INCENDIARY_MIN_TURNS) minBlastLit = std::min(minBlastLit, b);
+		save->prepareNewTurn();
+	}
+	d << "; half or more of the blast area lit for " << litRounds << " rounds (round 0 = the turn it was thrown)";
+	bool pass = true;
+	if (Mod::FIRE_INCENDIARY_MIN_TURNS > 0)
+	{
+		// every blast tile keeps burning for the minimum time (a few may lose their floor to the fire early)
+		pass = minBlastLit * 10 >= (int)blast.size() * 9;
+		d << "; within the first " << Mod::FIRE_INCENDIARY_MIN_TURNS << " rounds at least " << minBlastLit << "/" << blast.size() << " blast tiles burning";
+	}
+	report(name, pass, d.str());
+	// put out everything this started
+	for (int i = 0; i < save->getMapSizeX() * save->getMapSizeY() * save->getMapSizeZ(); ++i)
+	{
+		save->getTile(i)->setFire(0);
+		save->getTile(i)->setSmoke(0);
+	}
+	runner.usedTiles.clear();
+}
+
 void runStaticTests(SavedBattleGame *save)
 {
 	// big areas first, while the map still has plenty of open ground
@@ -796,7 +875,8 @@ void runStaticTests(SavedBattleGame *save)
 	testBurnLengthByArmor(save);
 	testSaveRoundTrip(save);
 	testSpreadUpBuilding(save);
-	testBarnFloorCollapses(save); // last: it destroys part of a building
+	testBarnFloorCollapses(save); // destroys part of a building
+	testIncendiaryFlare(save); // last: burns a crop field
 }
 
 // ---------------------------------------------------------------- walk test (needs the game loop)
