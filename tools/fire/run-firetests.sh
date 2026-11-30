@@ -4,6 +4,9 @@
 #   ./run-firetests.sh            Fire_Overhaul on and stock, checks + firewall scene
 #   ./run-firetests.sh overhaul   only Fire_Overhaul on
 #   ./run-firetests.sh stock      only stock settings
+#   ./run-firetests.sh spread [TERRAIN...]
+#                                 spread study (both modes): incendiary throws at random spots of
+#                                 each terrain (default CULTA FOREST JUNGLE), grouped by vegetation
 #
 # Output per mode in testenv/user-<mode>/: firetest.jsonl (checks), show.jsonl (scene
 # trace + firewall check), show_00_scene.png / show_99_turn2.png (screenshots).
@@ -13,6 +16,12 @@ ROOT=/home/jari/dev/openxcom
 T=$ROOT/testenv
 BIN=$ROOT/OXCE/build-linux/bin/openxcom
 MODES=${1:-overhaul stock}
+SPREAD=""
+if [ "${1:-}" = spread ]; then
+  shift
+  SPREAD=${*:-CULTA FOREST JUNGLE}
+  MODES=${SPREAD_MODES:-overhaul stock}
+fi
 
 make -C "$ROOT/OXCE/build-linux" -j"$(nproc)" >/dev/null
 
@@ -46,11 +55,20 @@ options:
   uiVolume: 0
 EOF
   run() { (cd "$T" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 180 "$BIN" -data "$T/data" -user "$U" -cfg "$U" "$@" >/dev/null 2>&1) || true; }
-  run -fireTest "$U/firetest.jsonl"
-  run -fireShow 1 -fireTest "$U/show.jsonl"
+  outs=()
+  if [ -n "$SPREAD" ]; then
+    for terrain in $SPREAD; do
+      run -fireSpread "$terrain" -fireTest "$U/spread_$terrain.jsonl"
+      outs+=("$U/spread_$terrain.jsonl")
+    done
+  else
+    run -fireTest "$U/firetest.jsonl"
+    run -fireShow 1 -fireTest "$U/show.jsonl"
+    outs=("$U/firetest.jsonl" "$U/show.jsonl")
+  fi
 
   echo "=== $mode"
-  python3 -I - "$U/firetest.jsonl" "$U/show.jsonl" <<'PY' || status=1
+  python3 -I - "${outs[@]}" <<'PY' || status=1
 import sys, json
 fails = total = 0
 for path in sys.argv[1:]:
@@ -60,7 +78,7 @@ for path in sys.argv[1:]:
         print(f"FAIL {path}: no output (game crashed or timed out)"); fails += 1; continue
     for line in lines:
         d = json.loads(line)
-        if "test" in d and d["test"] != "show_scene":
+        if "test" in d and (d["test"] != "show_scene" or not d["pass"]):
             total += 1
             fails += not d["pass"]
             print(("PASS " if d["pass"] else "FAIL ") + d["test"] + ": " + d["detail"])
