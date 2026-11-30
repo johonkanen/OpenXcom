@@ -2425,7 +2425,7 @@ void SavedBattleGame::prepareNewTurn()
 					if (t && getTileEngine()->horizontalBlockage(tileOnFire, t, DT_IN) == 0)
 					{
 						// attempt to set this tile on fire
-						t->ignite(tileOnFire->getSmoke());
+						t->ignite(tileOnFire->getSmoke() + Mod::FIRE_SPREAD_BONUS);
 					}
 				}
 				// fire climbs: the floor of the tile above is the ceiling of this one (fireSpreadUpDivisor, fireSpreadUpBonus).
