@@ -18,6 +18,8 @@
  */
 #include "FireTest.h"
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include "../Mod/RuleDamageType.h"
 #include <fstream>
 #include <sstream>
@@ -38,6 +40,7 @@
 #include "../Mod/Unit.h"
 #include "../Mod/Armor.h"
 #include "../Mod/MapData.h"
+#include "../Mod/MapDataSet.h"
 #include "../Mod/RuleSoldier.h"
 #include "../Mod/RuleUfo.h"
 #include "../Savegame/SavedGame.h"
@@ -76,6 +79,7 @@ struct Runner
 {
 	std::string outPath;
 	bool show = false;
+	std::string spreadTerrain; // -fireSpread <terrain>: only the spread study, on that terrain
 	// show mode state
 	struct Tracked { std::string label; BattleUnit *unit; Position last; int lastFire; Position start = {}; std::vector<Position> fireSteps = {}; bool moved = false; bool firstMoveSafe = false; int shots = 0; bool shooting = false; };
 	std::vector<Tracked> tracked;
@@ -445,7 +449,7 @@ void testSpreadUp(SavedBattleGame *save)
 	std::ostringstream d;
 	d << "below " << str(below->getPosition()) << " flam " << below->getFlammability()
 	  << ", above flam " << above->getFlammability() << " fuel " << above->getFuel()
-	  << ", fireSpreadUpDivisor " << Mod::FIRE_SPREAD_UP_DIVISOR;
+	  << ", fireSpreadUpDivisor " << Mod::FIRE_SPREAD_UP_DIVISOR << ", fireBurnsWalls " << Mod::FIRE_BURNS_WALLS;
 	bool expect = Mod::FIRE_SPREAD_UP_DIVISOR > 0;
 	if (above->getFire()) d << ", above caught fire after " << rounds << " rounds";
 	else d << ", above did not catch fire in " << rounds << " rounds";
@@ -853,6 +857,131 @@ void testIncendiaryFlare(SavedBattleGame *save)
 	runner.usedTiles.clear();
 }
 
+// ---------------------------------------------------------------- spread study (-fireSpread <terrain>)
+
+/// Share of the tiles in a (2r+1)^2 square that hold a burnable object (crops, trees, bushes, furniture).
+double vegetation(SavedBattleGame *save, Position centre, int r)
+{
+	int n = 0, veg = 0;
+	for (int dy = -r; dy <= r; ++dy)
+		for (int dx = -r; dx <= r; ++dx)
+		{
+			Tile *t = save->getTile(centre + Position(dx, dy, 0));
+			if (!t) continue;
+			++n;
+			MapData *o = t->getMapData(O_OBJECT);
+			if (o && o->getFuel() > 0 && o->getFlammable() < 255) ++veg;
+		}
+	return n ? double(veg) / n : 0.0;
+}
+
+/// Throw incendiary grenades (blast radius 3, every tile through TileEngine::hitTile) at random spots of the map,
+/// let the fire run its course and measure it. The map is restored to its original state between throws.
+/// Spots are grouped by how much burnable vegetation surrounds them (7x7 square).
+void runSpreadStudy(SavedBattleGame *save)
+{
+	const int radius = 3, maxRounds = 40, perGroup = 12;
+	const int tiles = save->getMapSizeX() * save->getMapSizeY() * save->getMapSizeZ();
+	for (auto *u : *save->getUnits()) if (!u->isOut() && u->getTile()) retire(save, u);
+	// snapshot the terrain
+	std::vector<std::array<std::pair<int, int>, O_MAX>> snap(tiles);
+	for (int i = 0; i < tiles; ++i)
+		for (int part = O_FLOOR; part < O_MAX; ++part)
+			save->getTile(i)->getMapData(&snap[i][part].first, &snap[i][part].second, (TilePart)part);
+	auto restore = [&]()
+	{
+		auto *sets = save->getMapDataSets();
+		for (int i = 0; i < tiles; ++i)
+		{
+			Tile *t = save->getTile(i);
+			for (int part = O_FLOOR; part < O_MAX; ++part)
+			{
+				int id = snap[i][part].first, set = snap[i][part].second;
+				t->setMapData(id != -1 && set != -1 ? sets->at(set)->getObject(id) : nullptr, id, set, (TilePart)part);
+			}
+			t->setFire(0);
+			t->setSmoke(0);
+		}
+	};
+	// candidate spots, by group
+	const char *groupName[3] = { "dense (40%+ of the 7x7 around the throw has crops/trees)", "patchy (10-40%)", "open (under 10%)" };
+	std::vector<Position> spots[3];
+	for (int y = radius; y < save->getMapSizeY() - radius; ++y)
+		for (int x = radius; x < save->getMapSizeX() - radius; ++x)
+		{
+			Position p(x, y, 0);
+			Tile *t = save->getTile(p);
+			if (!t->getMapData(O_FLOOR) || t->getTerrainLevel() != 0) continue;
+			double v = vegetation(save, p, radius);
+			spots[v >= 0.4 ? 0 : v >= 0.1 ? 1 : 2].push_back(p);
+		}
+	const RuleDamageType *dt = save->getMod()->getDamageType(DT_IN);
+	std::ostringstream all;
+	all << "terrain " << runner.spreadTerrain << ", map " << save->getMapSizeX() << "x" << save->getMapSizeY()
+	    << ", fireBurnTimePercent " << Mod::FIRE_BURN_TIME_PERCENT << ", fireIncendiaryMinTurns " << Mod::FIRE_INCENDIARY_MIN_TURNS
+	    << ", fireSpreadBonus " << Mod::FIRE_SPREAD_BONUS << ", fireSpreadUpDivisor " << Mod::FIRE_SPREAD_UP_DIVISOR << ", fireBurnsWalls " << Mod::FIRE_BURNS_WALLS;
+	report("spread_study_config", true, all.str());
+	for (int g = 0; g < 3; ++g)
+	{
+		if (spots[g].empty()) { report(std::string("spread_") + runner.spreadTerrain + "_" + std::to_string(g), true, std::string(groupName[g]) + ": no spots on this map"); continue; }
+		int n = std::min<int>(perGroup, spots[g].size());
+		double sumRounds = 0, sumPeak = 0, sumBurnt = 0, sumReach = 0, sumLit = 0, sumAt[3] = { 0, 0, 0 };
+		const int checkpoints[3] = { 5, 10, 20 };
+		int maxRoundsSeen = 0, maxPeak = 0, maxBurnt = 0, maxReach = 0, neverOut = 0;
+		std::vector<int> picked;
+		for (int k = 0; k < n; ++k)
+		{
+			Position centre = spots[g][RNG::generate(0, (int)spots[g].size() - 1)];
+			restore();
+			std::set<int> blast, burnt;
+			for (int dy = -radius; dy <= radius; ++dy)
+				for (int dx = -radius; dx <= radius; ++dx)
+					if (dx * dx + dy * dy <= radius * radius)
+					{
+						Tile *t = save->getTile(centre + Position(dx, dy, 0));
+						if (!t) continue;
+						save->getTileEngine()->hitTile(t, 60, dt);
+						blast.insert(save->getTileIndex(t->getPosition()));
+					}
+			int rounds = 0, peak = 0, lit = 0, reach = 0;
+			bool out = false;
+			for (; rounds < maxRounds; ++rounds)
+			{
+				int burning = 0, blastBurning = 0;
+				for (int i = 0; i < tiles; ++i)
+				{
+					Tile *t = save->getTile(i);
+					if (!t->getFire()) continue;
+					++burning;
+					if (blast.count(i)) ++blastBurning;
+					burnt.insert(i);
+					reach = std::max(reach, (int)std::lround(std::sqrt((double)Position::distance2dSq(t->getPosition(), centre))));
+				}
+				for (int c = 0; c < 3; ++c) if (rounds == checkpoints[c]) sumAt[c] += burnt.size();
+				if (burning == 0) { out = true; for (int c = 0; c < 3; ++c) if (rounds < checkpoints[c]) sumAt[c] += burnt.size(); break; }
+				peak = std::max(peak, burning);
+				if (blastBurning * 2 >= (int)blast.size()) ++lit;
+				save->prepareNewTurn();
+			}
+			if (!out) ++neverOut;
+			sumRounds += rounds; sumPeak += peak; sumBurnt += burnt.size(); sumReach += reach; sumLit += lit;
+			maxRoundsSeen = std::max(maxRoundsSeen, rounds); maxPeak = std::max(maxPeak, peak);
+			maxBurnt = std::max<int>(maxBurnt, burnt.size()); maxReach = std::max(maxReach, reach);
+		}
+		std::ostringstream d;
+		d.setf(std::ios::fixed); d.precision(1);
+		d << groupName[g] << ", " << n << " throws (of " << spots[g].size() << " spots): blast area lit " << sumLit / n
+		  << " rounds; fire out after " << sumRounds / n << " rounds (max " << maxRoundsSeen << (neverOut ? ", " + std::to_string(neverOut) + " still burning at round 40" : std::string()) << ")"
+		  << "; peak burning tiles " << sumPeak / n << " (max " << maxPeak << ")"
+		  << "; tiles burnt by round 5/10/20: " << sumAt[0] / n << " / " << sumAt[1] / n << " / " << sumAt[2] / n
+		  << "; tiles burnt in total " << sumBurnt / n << " (max " << maxBurnt << ", blast itself ~29)"
+		  << "; reached " << sumReach / n << " tiles from the throw (max " << maxReach << ")";
+		report(std::string("spread_") + runner.spreadTerrain + "_" + (g == 0 ? "dense" : g == 1 ? "patchy" : "open"), true, d.str());
+		runner.out.flush();
+	}
+	restore();
+}
+
 void runStaticTests(SavedBattleGame *save)
 {
 	// big areas first, while the map still has plenty of open ground
@@ -1155,6 +1284,10 @@ bool requested()
 		{
 			runner.show = true;
 		}
+		if (args[i] == "-fireSpread")
+		{
+			runner.spreadTerrain = args[i + 1];
+		}
 	}
 	for (size_t i = 1; i + 1 < args.size(); ++i)
 	{
@@ -1203,7 +1336,7 @@ void startBattle(Game *game)
 	save->setBattleGame(bgame);
 	bgame->setMissionType("STR_UFO_GROUND_ASSAULT");
 	BattlescapeGenerator bgen = BattlescapeGenerator(game);
-	bgen.setTerrain(game->getMod()->getTerrain("CULTA", true));
+	bgen.setTerrain(game->getMod()->getTerrain(runner.spreadTerrain.empty() ? "CULTA" : runner.spreadTerrain, true));
 	Ufo *ufo = new Ufo(mod->getUfo("STR_SMALL_SCOUT", true), 1);
 	ufo->setId(1);
 	ufo->setStatus(Ufo::LANDED);
@@ -1246,6 +1379,12 @@ void think(BattlescapeState *bs)
 			<< ",\"fireSpreadUpBonus\":" << Mod::FIRE_SPREAD_UP_BONUS
 			<< ",\"seed\":" << SEED
 			<< ",\"map\":[" << save->getMapSizeX() << "," << save->getMapSizeY() << "," << save->getMapSizeZ() << "]}}" << std::endl;
+		if (!runner.spreadTerrain.empty())
+		{
+			runSpreadStudy(save);
+			finish(bs);
+			break;
+		}
 		if (runner.show)
 		{
 			setupShow(bs);
