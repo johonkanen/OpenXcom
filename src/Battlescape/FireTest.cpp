@@ -56,6 +56,7 @@
 #include "BattlescapeState.h"
 #include "BattlescapeGame.h"
 #include "ExplosionBState.h"
+#include "../Mod/RuleItem.h"
 #include "UnitWalkBState.h"
 #include "Pathfinding.h"
 #include "AIModule.h"
@@ -997,11 +998,42 @@ void runSpreadStudy(SavedBattleGame *save)
 }
 
 
+/// The real incendiary grenade blast (item damage type, power and blast radius through TileEngine::explode):
+/// how far the flames reach on open ground.
+void testGrenadeReach(SavedBattleGame *save)
+{
+	const std::string name = "incendiary_grenade_reach";
+	const RuleItem *item = save->getMod()->getItem("STR_INCENDIARY_GRENADE");
+	if (!item) { report(name, true, "no STR_INCENDIARY_GRENADE (Incendiary_Grenade mod off)"); return; }
+	Position c;
+	if (!findOpenArea(save, 13, 13, c)) { report(name, false, "no open area"); return; }
+	Position centre = c + Position(6, 6, 0);
+	for (int i = 0; i < save->getMapSizeXYZ(); ++i) { save->getTile(i)->setFire(0); save->getTile(i)->setSmoke(0); }
+	save->getTileEngine()->explode(BattleActionAttack{ }, centre.toVoxel() + Position(8, 8, 2), item->getPower(), item->getDamageType(), item->getExplosionRadius(BattleActionAttack{ }));
+	int burning = 0, reachStraight = 0, reachAny = 0;
+	for (int i = 0; i < save->getMapSizeXYZ(); ++i)
+	{
+		Tile *t = save->getTile(i);
+		if (!t->getFire()) continue;
+		++burning;
+		Position d = t->getPosition() - centre;
+		if (d.y == 0 || d.x == 0) reachStraight = std::max(reachStraight, std::abs(d.x) + std::abs(d.y));
+		reachAny = std::max<int>(reachAny, std::lround(std::sqrt(double(d.x * d.x + d.y * d.y))));
+	}
+	std::ostringstream d;
+	d << "power " << item->getPower() << ", blastRadius " << item->getExplosionRadius(BattleActionAttack{ }) << ", RadiusReduction " << item->getDamageType()->RadiusReduction
+	  << ": " << burning << " tiles alight, flames reach " << reachStraight << " tiles straight out (" << reachAny << " at most in any direction)";
+	report(name, burning > 0, d.str());
+	for (int i = 0; i < save->getMapSizeXYZ(); ++i) { save->getTile(i)->setFire(0); save->getTile(i)->setSmoke(0); }
+	extinguish(save, c, 13, 13);
+}
+
 void runStaticTests(SavedBattleGame *save)
 {
 	// big areas first, while the map still has plenty of open ground
 	testFirePointAvoidsFire(save);
 	testFireReactions(save);
+	testGrenadeReach(save);
 	testPathAroundFirewall(save);
 	if (Mod::FIRE_AI_AVOID_STANDING)
 	{
