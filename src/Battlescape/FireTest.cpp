@@ -55,6 +55,7 @@
 #include "BattlescapeGenerator.h"
 #include "BattlescapeState.h"
 #include "BattlescapeGame.h"
+#include "ExplosionBState.h"
 #include "UnitWalkBState.h"
 #include "Pathfinding.h"
 #include "AIModule.h"
@@ -73,13 +74,23 @@ namespace
 
 const uint64_t SEED = 20261129;
 
-enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, Done };
+enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, PumpWait, Done };
 
 struct Runner
 {
 	std::string outPath;
 	bool show = false;
 	std::string spreadTerrain; // -fireSpread <terrain>: only the spread study, on that terrain
+	bool pump = false;         // -firePump 1: gas station test on an URBAN map
+	uint64_t seed = 0;         // -fireSeed <n>: override the battle seed (to find a map with a gas station)
+	// gas pump test state
+	Tile *pumpTile = nullptr;
+	Position pumpPos;
+	BattleUnit *pumpVictim = nullptr, *pumpWitness = nullptr;
+	int pumpVictimHealth = 0, pumpRound = -1, pumpsBefore = 0, pumpExplosions = 0, firstFire = 0, firstSmokeFar = 0, maxFire = 0;
+	bool pumpSawExplosion = false;
+	Uint32 pumpTicks = 0;
+	std::ostringstream pumpLog;
 	// show mode state
 	struct Tracked { std::string label; BattleUnit *unit; Position last; int lastFire; Position start = {}; std::vector<Position> fireSteps = {}; bool moved = false; bool firstMoveSafe = false; int shots = 0; bool shooting = false; };
 	std::vector<Tracked> tracked;
@@ -982,6 +993,7 @@ void runSpreadStudy(SavedBattleGame *save)
 	restore();
 }
 
+
 void runStaticTests(SavedBattleGame *save)
 {
 	// big areas first, while the map still has plenty of open ground
@@ -1179,6 +1191,119 @@ bool checkCyber(BattlescapeState *bs)
 	return true;
 }
 
+// ---------------------------------------------------------------- gas pump test (-firePump 1)
+
+bool isPump(Tile *t)
+{
+	MapData *o = t->getMapData(O_OBJECT);
+	return o && o->getExplosive() > 0 && o->getDataset() && o->getDataset()->getName() == "URBAN";
+}
+
+int countPumps(SavedBattleGame *save)
+{
+	int n = 0;
+	for (int i = 0; i < save->getMapSizeXYZ(); ++i) if (isPump(save->getTile(i))) ++n;
+	return n;
+}
+
+void pushTerrainExplosion(BattlescapeState *bs, Tile *t)
+{
+	bs->getBattleGame()->statePushBack(new ExplosionBState(bs->getBattleGame(), t->getPosition().toVoxel(), BattleActionAttack{ }, t));
+}
+
+/// Shoot a gas pump (destroy it the way a hit does) and follow the explosion and the fire for 15 rounds.
+bool startPump(BattlescapeState *bs)
+{
+	SavedBattleGame *save = bs->getGame()->getSavedGame()->getSavedBattle();
+	runner.pumpsBefore = countPumps(save);
+	if (runner.pumpsBefore == 0) { report("gas_pump", false, "no gas station on this map (try another -fireSeed)"); return false; }
+	// the pump farthest from every live unit
+	int best = -1;
+	for (int i = 0; i < save->getMapSizeXYZ(); ++i)
+	{
+		Tile *t = save->getTile(i);
+		if (!isPump(t)) continue;
+		int nearest = 1000;
+		for (auto *u : *save->getUnits())
+			if (!u->isOut() && u->getTile()) nearest = std::min(nearest, Position::distance2d(u->getPosition(), t->getPosition()));
+		if (nearest > best) { best = nearest; runner.pumpTile = t; }
+	}
+	runner.pumpPos = runner.pumpTile->getPosition();
+	MapData *o = runner.pumpTile->getMapData(O_OBJECT);
+	runner.pumpLog << "pump " << str(runner.pumpPos) << " (explosive " << o->getExplosive() << ", type " << o->getExplosiveType()
+	               << ", smoke " << o->getExplosiveSmoke() << ", fuel " << o->getFuel() << "), " << runner.pumpsBefore << " pumps on the map";
+	// a Sectoid on the next tile, a second one 6 tiles away
+	auto freeNear = [&](int dist) -> Position
+	{
+		for (int r = dist; r < dist + 4; ++r)
+			for (int dy = -r; dy <= r; ++dy)
+				for (int dx = -r; dx <= r; ++dx)
+				{
+					if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
+					Position p = runner.pumpPos + Position(dx, dy, 0);
+					Tile *t = save->getTile(p);
+					if (t && !t->getUnit() && t->getMapData(O_FLOOR) && !t->getMapData(O_OBJECT) && t->getTUCost(O_FLOOR, MT_WALK) < 255) return p;
+				}
+		return Position(-1, -1, -1);
+	};
+	Position vp = freeNear(1), wp = freeNear(6);
+	if (vp.x >= 0) { runner.pumpVictim = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, vp); runner.pumpVictimHealth = runner.pumpVictim->getHealth(); }
+	if (wp.x >= 0) runner.pumpWitness = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, wp);
+	runner.pumpTile->damage(O_OBJECT, 1000, save->getObjectiveType());
+	pushTerrainExplosion(bs, runner.pumpTile);
+	runner.pumpRound = 0;
+	runner.pumpTicks = SDL_GetTicks();
+	return true;
+}
+
+bool checkPump(BattlescapeState *bs)
+{
+	SavedBattleGame *save = bs->getGame()->getSavedGame()->getSavedBattle();
+	if (explosionQueued(bs)) { if (!runner.pumpSawExplosion) ++runner.pumpExplosions; runner.pumpSawExplosion = true; }
+	if (bs->getBattleGame()->isBusy() || !bs->getBattleGame()->getStates().empty())
+	{
+		if (SDL_GetTicks() - runner.pumpTicks < 30000) return false;
+		report("gas_pump", false, runner.pumpLog.str() + "; timed out waiting for the explosion");
+		return true;
+	}
+	runner.pumpSawExplosion = false;
+	int fire = 0, smoke = 0, fireNear = 0, smokeFar = 0;
+	for (int i = 0; i < save->getMapSizeXYZ(); ++i)
+	{
+		Tile *t = save->getTile(i);
+		int d = Position::distance2d(t->getPosition(), runner.pumpPos);
+		if (t->getFire()) { ++fire; if (d <= 4) ++fireNear; }
+		else if (t->getSmoke()) { ++smoke; if (d > 4) ++smokeFar; }
+	}
+	if (runner.pumpRound == 0)
+	{
+		runner.pumpLog << "; right after the burst: " << fire << " tiles burning (" << fireNear << " within 4), " << smoke << " smoking (" << smokeFar << " beyond 4)";
+		if (runner.pumpVictim)
+			runner.pumpLog << ", Sectoid next to it health " << runner.pumpVictimHealth << "->" << runner.pumpVictim->getHealth() << " burning " << runner.pumpVictim->getFire();
+		if (runner.pumpWitness)
+			runner.pumpLog << ", Sectoid 6 tiles away " << (save->getTile(runner.pumpWitness->getPosition())->getSmoke() ? "in smoke" : "not in smoke");
+		runner.pumpLog << "; by round: fire/smoke/pumps left";
+	}
+	runner.pumpLog << " " << fire << "/" << smoke << "/" << countPumps(save);
+	if (runner.pumpRound == 0) { runner.firstFire = fire; runner.firstSmokeFar = smokeFar; }
+	runner.maxFire = std::max(runner.maxFire, fire);
+	if (++runner.pumpRound > 15)
+	{
+		int left = countPumps(save);
+		runner.pumpLog << "; " << runner.pumpsBefore - left << " of " << runner.pumpsBefore << " pumps gone, most tiles burning at once " << runner.maxFire;
+		bool patched = Mod::FIRE_INCENDIARY_MIN_TURNS > 0; // Fire_Overhaul on (it carries the pump patch)
+		bool pass = patched ? (runner.firstFire > 10 && runner.firstSmokeFar > 0) : (runner.firstFire == 0);
+		report("gas_pump", pass, runner.pumpLog.str());
+		return true;
+	}
+	// next round: fire, smoke and burn-outs, then any pump that burnt out goes off
+	save->prepareNewTurn();
+	bs->getBattleGame()->checkForCasualties(nullptr, BattleActionAttack{ }, false, false);
+	if (Tile *t = save->getTileEngine()->checkForTerrainExplosions()) pushTerrainExplosion(bs, t);
+	runner.pumpTicks = SDL_GetTicks();
+	return false;
+}
+
 std::string outDir()
 {
 	auto slash = runner.outPath.find_last_of("/\\");
@@ -1284,6 +1409,14 @@ bool requested()
 		{
 			runner.show = true;
 		}
+		if (args[i] == "-firePump")
+		{
+			runner.pump = args[i + 1] != "0";
+		}
+		if (args[i] == "-fireSeed")
+		{
+			runner.seed = std::stoull(args[i + 1]);
+		}
 		if (args[i] == "-fireSpread")
 		{
 			runner.spreadTerrain = args[i + 1];
@@ -1304,7 +1437,7 @@ void startBattle(Game *game)
 {
 	runner.out.open(runner.outPath, std::ios::out | std::ios::trunc);
 	runner.phase = Phase::Static;
-	RNG::setSeed(SEED);
+	RNG::setSeed(runner.seed ? runner.seed : SEED);
 	Log(LOG_INFO) << "[FIRETEST] starting, results -> " << runner.outPath;
 
 	const Mod *mod = game->getMod();
@@ -1336,7 +1469,7 @@ void startBattle(Game *game)
 	save->setBattleGame(bgame);
 	bgame->setMissionType("STR_UFO_GROUND_ASSAULT");
 	BattlescapeGenerator bgen = BattlescapeGenerator(game);
-	bgen.setTerrain(game->getMod()->getTerrain(runner.spreadTerrain.empty() ? "CULTA" : runner.spreadTerrain, true));
+	bgen.setTerrain(game->getMod()->getTerrain(runner.pump ? "URBAN" : runner.spreadTerrain.empty() ? "CULTA" : runner.spreadTerrain, true));
 	Ufo *ufo = new Ufo(mod->getUfo("STR_SMALL_SCOUT", true), 1);
 	ufo->setId(1);
 	ufo->setStatus(Ufo::LANDED);
@@ -1379,6 +1512,12 @@ void think(BattlescapeState *bs)
 			<< ",\"fireSpreadUpBonus\":" << Mod::FIRE_SPREAD_UP_BONUS
 			<< ",\"seed\":" << SEED
 			<< ",\"map\":[" << save->getMapSizeX() << "," << save->getMapSizeY() << "," << save->getMapSizeZ() << "]}}" << std::endl;
+		if (runner.pump)
+		{
+			if (startPump(bs)) runner.phase = Phase::PumpWait;
+			else finish(bs);
+			break;
+		}
 		if (!runner.spreadTerrain.empty())
 		{
 			runSpreadStudy(save);
@@ -1517,6 +1656,9 @@ void think(BattlescapeState *bs)
 			++runner.walkIndex;
 			runner.phase = Phase::WalkStart;
 		}
+		break;
+	case Phase::PumpWait:
+		if (checkPump(bs)) finish(bs);
 		break;
 	case Phase::CyberStart:
 		if (bs->getBattleGame()->isBusy() || !bs->getBattleGame()->getStates().empty()) break;
