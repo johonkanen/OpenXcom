@@ -127,6 +127,7 @@ protected:
 	Uint8 _obstacle = 0;
 	Uint8 _explosiveType = 0;
 	Sint16 _explosive = 0;
+	Sint16 _explosiveSmoke = 0;
 	Sint16 _visible = 0;
 	Sint16 _TUMarker = -1;
 	Sint16 _EnergyMarker = -1;
@@ -314,6 +315,8 @@ public:
 	void setExplosive(int power, int damageType, bool force = false);
 	/// Get explosive power of this tile.
 	int getExplosive() const;
+	/// Extra smoke burst queued with the terrain explosion (MCDPatches explosiveSmoke).
+	int getExplosiveSmoke() const { return _explosiveSmoke; }
 	/// Get explosive power of this tile.
 	int getExplosiveType() const;
 	/// Animated the tile parts.

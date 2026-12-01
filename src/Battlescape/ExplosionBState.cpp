@@ -187,6 +187,7 @@ void ExplosionBState::init()
 			break;
 		}
 		_power = _tile->getExplosive();
+		_smokePower = _tile->getExplosiveSmoke();
 		_tile->setExplosive(0, 0, true);
 		_damageType = _parent->getMod()->getDamageType(DT);
 		_radius = _power /10;
@@ -206,6 +207,11 @@ void ExplosionBState::init()
 	{
 		if (_power > 0)
 		{
+			if (_smokePower > 0)
+			{
+				// smoke first: a smoke hit puts out fire, the main (e.g. incendiary) blast then burns inside the cloud
+				_parent->getSave()->getTileEngine()->explode(_attack, _center, _smokePower, _parent->getMod()->getDamageType(DT_SMOKE), _smokePower / 10, range);
+			}
 			_parent->getSave()->getTileEngine()->explode(_attack, _center, _power, _damageType, _radius, range);
 
 			int powerForAnimation = _power;
