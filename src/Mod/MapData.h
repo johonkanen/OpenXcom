@@ -60,6 +60,7 @@ private:
 	int _lightSource;
 	int _armor, _flammable, _fuel, _explosive, _explosiveType, _bigWall;
 	int _explosiveSmoke = 0;
+	int _burnTurnsMin = 0, _burnTurnsMax = 0;
 	int _sprite[8];
 	int _block[6];
 	int _loftID[12];
@@ -155,6 +156,10 @@ public:
 	/// Power of an extra smoke burst when this part is destroyed (0 = none; set via MCDPatches explosiveSmoke).
 	int getExplosiveSmoke() const { return _explosiveSmoke; }
 	void setExplosiveSmoke(int value) { _explosiveSmoke = value; }
+	/// Random burn time [min, max] rounds when this part catches fire, instead of the fuel-based time (0 = unset; MCDPatches burnTurns).
+	int getBurnTurnsMin() const { return _burnTurnsMin; }
+	int getBurnTurnsMax() const { return _burnTurnsMax; }
+	void setBurnTurns(int min, int max) { _burnTurnsMin = min; _burnTurnsMax = max; }
 	/// Sets the type of explosive.
 	void setExplosiveType(int value);
 	/// Sets the MiniMap index

@@ -29,6 +29,7 @@ class MapDataSet;
 class MCDPatch
 {
 private:
+	std::vector<std::pair<size_t, std::pair<int, int> > > _burnTurns;
 	std::vector<std::pair<size_t, int> > _bigWalls, _TUWalks, _TUFlys, _TUSlides, _deathTiles, _terrainHeight, _specialTypes, _armors, _explosives, _flammabilities, _fuels, _HEBlocks, _footstepSounds, _objectTypes, _explosiveTypes, _explosiveSmokes;
 	std::vector<std::pair<size_t, bool> > _noFloors, _stopLOSses;
 	std::vector<std::pair<size_t, std::vector<int> > > _LOFTS;
