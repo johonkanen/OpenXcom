@@ -94,6 +94,14 @@ void MCDPatch::load(const YAML::YamlNodeReader& reader)
 			int explosiveType = mcd["explosiveType"].readVal<int>();
 			_explosiveTypes.push_back(std::make_pair(MCDIndex, explosiveType));
 		}
+		if (mcd["burnTurns"])
+		{
+			// [min, max]: this part burns a random number of rounds in that range once alight, whatever its fuel
+			std::vector<int> range;
+			mcd["burnTurns"].tryReadVal(range);
+			if (range.size() == 2)
+				_burnTurns.push_back(std::make_pair(MCDIndex, std::make_pair(range[0], range[1])));
+		}
 		if (mcd["explosiveSmoke"])
 		{
 			// extra smoke burst of this power when the part is destroyed, on top of its explosion
@@ -189,6 +197,10 @@ void MCDPatch::modifyData(MapDataSet *dataSet) const
 	for (const auto& pair : _explosiveTypes)
 	{
 		dataSet->getObject(pair.first)->setExplosiveType(pair.second);
+	}
+	for (const auto& pair : _burnTurns)
+	{
+		dataSet->getObject(pair.first)->setBurnTurns(pair.second.first, pair.second.second);
 	}
 	for (const auto& pair : _explosiveSmokes)
 	{

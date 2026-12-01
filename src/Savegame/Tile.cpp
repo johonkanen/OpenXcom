@@ -657,6 +657,21 @@ int Tile::burnTurns(int fuel)
 	return std::max(0, fuel) * Mod::FIRE_BURN_TIME_PERCENT / 100 + 1;
 }
 
+/**
+ * Random burn time from a part with a burnTurns range (MCDPatches), or -1 if none has one.
+ */
+int Tile::burnTurnsOverride() const
+{
+	for (int i = 0; i < O_MAX; ++i)
+	{
+		if (_objects[i] && _objects[i]->getBurnTurnsMax() > 0)
+		{
+			return RNG::generate(_objects[i]->getBurnTurnsMin(), _objects[i]->getBurnTurnsMax());
+		}
+	}
+	return -1;
+}
+
 /*
  * Flammability of the particular part of the tile
  * @return Flammability : the lower the value, the higher the chance the tile/object catches fire.
@@ -694,7 +709,7 @@ void Tile::ignite(int power)
 			{
 				_smoke = 15 - Clamp(getFlammability() / 10, 1, 12);
 				_overlaps = 1;
-				_fire = burnTurns(getFuel());
+				_fire = fireTurns(getFuel());
 				_animationOffset = RNG::generate(0,3);
 			}
 		}
