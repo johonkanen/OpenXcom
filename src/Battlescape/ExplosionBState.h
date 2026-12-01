@@ -44,6 +44,7 @@ private:
 	Tile *_tile;
 	BattleUnit *_targetPsiOrHit;
 	int _power;
+	int _smokePower = 0; // extra smoke burst from a terrain explosion (MCDPatches explosiveSmoke)
 	int _radius;
 	int _range;
 	bool _areaOfEffect, _lowerWeapon, _hit, _psi;
