@@ -88,6 +88,18 @@ void MCDPatch::load(const YAML::YamlNodeReader& reader)
 			int explosive = mcd["explosive"].readVal<int>();
 			_explosives.push_back(std::make_pair(MCDIndex, explosive));
 		}
+		if (mcd["explosiveType"])
+		{
+			// 0 = HE, 5 = incendiary, 6 = stun, anything else = smoke (as the MCD HE_Type byte)
+			int explosiveType = mcd["explosiveType"].readVal<int>();
+			_explosiveTypes.push_back(std::make_pair(MCDIndex, explosiveType));
+		}
+		if (mcd["explosiveSmoke"])
+		{
+			// extra smoke burst of this power when the part is destroyed, on top of its explosion
+			int explosiveSmoke = mcd["explosiveSmoke"].readVal<int>();
+			_explosiveSmokes.push_back(std::make_pair(MCDIndex, explosiveSmoke));
+		}
 		if (mcd["armor"])
 		{
 			int armor = mcd["armor"].readVal<int>();
@@ -173,6 +185,14 @@ void MCDPatch::modifyData(MapDataSet *dataSet) const
 	for (const auto& pair : _explosives)
 	{
 		dataSet->getObject(pair.first)->setExplosive(pair.second);
+	}
+	for (const auto& pair : _explosiveTypes)
+	{
+		dataSet->getObject(pair.first)->setExplosiveType(pair.second);
+	}
+	for (const auto& pair : _explosiveSmokes)
+	{
+		dataSet->getObject(pair.first)->setExplosiveSmoke(pair.second);
 	}
 	for (const auto& pair : _armors)
 	{

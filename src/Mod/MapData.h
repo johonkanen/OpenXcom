@@ -59,6 +59,7 @@ private:
 	TilePart _objectType;
 	int _lightSource;
 	int _armor, _flammable, _fuel, _explosive, _explosiveType, _bigWall;
+	int _explosiveSmoke = 0;
 	int _sprite[8];
 	int _block[6];
 	int _loftID[12];
@@ -151,6 +152,9 @@ public:
 	void setExplosive(int value);
 	/// Gets the type of explosive.
 	int getExplosiveType() const;
+	/// Power of an extra smoke burst when this part is destroyed (0 = none; set via MCDPatches explosiveSmoke).
+	int getExplosiveSmoke() const { return _explosiveSmoke; }
+	void setExplosiveSmoke(int value) { _explosiveSmoke = value; }
 	/// Sets the type of explosive.
 	void setExplosiveType(int value);
 	/// Sets the MiniMap index

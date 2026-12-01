@@ -552,6 +552,7 @@ bool Tile::destroy(TilePart part, SpecialTileType type)
 		if (originalPart->getExplosive())
 		{
 			setExplosive(originalPart->getExplosive(), originalPart->getExplosiveType());
+			_explosiveSmoke = std::max<int>(_explosiveSmoke, originalPart->getExplosiveSmoke());
 		}
 	}
 	/* check if the floor on the lowest level is gone */
@@ -592,6 +593,10 @@ void Tile::setExplosive(int power, int damageType, bool force)
 	{
 		_explosive = power;
 		_explosiveType = damageType;
+	}
+	if (force && power == 0)
+	{
+		_explosiveSmoke = 0; // detonated: the smoke burst goes with it
 	}
 }
 
