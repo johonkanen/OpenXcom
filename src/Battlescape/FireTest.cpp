@@ -83,6 +83,9 @@ struct Runner
 	std::string spreadTerrain; // -fireSpread <terrain>: only the spread study, on that terrain
 	bool pump = false;         // -firePump 1: gas station test on an URBAN map
 	uint64_t seed = 0;         // -fireSeed <n>: override the battle seed (to find a map with a gas station)
+	uint64_t pumpRng = 0;      // -firePumpRng <n>: reseed after map generation, to repeat the pump test with other dice
+	int pumpsLast = 0;
+	std::string pumpGone;
 	// gas pump test state
 	Tile *pumpTile = nullptr;
 	Position pumpPos;
@@ -1249,6 +1252,8 @@ bool startPump(BattlescapeState *bs)
 	Position vp = freeNear(1), wp = freeNear(6);
 	if (vp.x >= 0) { runner.pumpVictim = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, vp); runner.pumpVictimHealth = runner.pumpVictim->getHealth(); }
 	if (wp.x >= 0) runner.pumpWitness = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, wp);
+	if (runner.pumpRng) RNG::setSeed(runner.pumpRng);
+	runner.pumpsLast = runner.pumpsBefore;
 	runner.pumpTile->damage(O_OBJECT, 1000, save->getObjectiveType());
 	pushTerrainExplosion(bs, runner.pumpTile);
 	runner.pumpRound = 0;
@@ -1284,13 +1289,16 @@ bool checkPump(BattlescapeState *bs)
 			runner.pumpLog << ", Sectoid 6 tiles away " << (save->getTile(runner.pumpWitness->getPosition())->getSmoke() ? "in smoke" : "not in smoke");
 		runner.pumpLog << "; by round: fire/smoke/pumps left";
 	}
-	runner.pumpLog << " " << fire << "/" << smoke << "/" << countPumps(save);
+	int pumpsNow = countPumps(save);
+	runner.pumpLog << " " << fire << "/" << smoke << "/" << pumpsNow;
+	for (int k = pumpsNow; k < runner.pumpsLast; ++k) runner.pumpGone += (runner.pumpGone.empty() ? "" : ",") + std::to_string(runner.pumpRound);
+	runner.pumpsLast = pumpsNow;
 	if (runner.pumpRound == 0) { runner.firstFire = fire; runner.firstSmokeFar = smokeFar; }
 	runner.maxFire = std::max(runner.maxFire, fire);
 	if (++runner.pumpRound > 15)
 	{
 		int left = countPumps(save);
-		runner.pumpLog << "; " << runner.pumpsBefore - left << " of " << runner.pumpsBefore << " pumps gone, most tiles burning at once " << runner.maxFire;
+		runner.pumpLog << "; " << runner.pumpsBefore - left << " of " << runner.pumpsBefore << " pumps gone, most tiles burning at once " << runner.maxFire << "; rounds the pumps went off: " << runner.pumpGone;
 		bool patched = Mod::FIRE_INCENDIARY_MIN_TURNS > 0; // Fire_Overhaul on (it carries the pump patch)
 		bool pass = patched ? (runner.firstFire > 10 && runner.firstSmokeFar > 0) : (runner.firstFire == 0);
 		report("gas_pump", pass, runner.pumpLog.str());
@@ -1412,6 +1420,10 @@ bool requested()
 		if (args[i] == "-firePump")
 		{
 			runner.pump = args[i + 1] != "0";
+		}
+		if (args[i] == "-firePumpRng")
+		{
+			runner.pumpRng = std::stoull(args[i + 1]);
 		}
 		if (args[i] == "-fireSeed")
 		{
