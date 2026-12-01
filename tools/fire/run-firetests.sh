@@ -64,7 +64,8 @@ EOF
   else
     run -fireTest "$U/firetest.jsonl"
     run -fireShow 1 -fireTest "$U/show.jsonl"
-    outs=("$U/firetest.jsonl" "$U/show.jsonl")
+    run -firePump 1 -fireSeed 2 -fireTest "$U/pump.jsonl"   # seed 2: URBAN map with the gas station block
+    outs=("$U/firetest.jsonl" "$U/show.jsonl" "$U/pump.jsonl")
   fi
 
   echo "=== $mode"
