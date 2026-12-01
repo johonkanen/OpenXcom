@@ -364,6 +364,10 @@ public:
 	int getFuel() const;
 	/// Rounds a fire burns on this much fuel: fuel * fireBurnTimePercent / 100 + 1 (stock: fuel + 1).
 	static int burnTurns(int fuel);
+	/// Random burn time from a part with MCDPatches burnTurns, or -1 if no part has one.
+	int burnTurnsOverride() const;
+	/// Rounds a new fire on this tile lasts: the burnTurns override if any part has one, else burnTurns(fuel).
+	int fireTurns(int fuel) const { int o = burnTurnsOverride(); return o >= 0 ? o : burnTurns(fuel); }
 	/// Get flammability of part.
 	int getFlammability(TilePart part) const;
 	/// Get turns to burn of part
