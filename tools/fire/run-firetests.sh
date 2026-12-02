@@ -13,6 +13,7 @@
 #                                 CASE = TERRAIN or TERRAIN:UFO or TERRAIN:none:MISSION;
 #                                 SUPPORT_SEEDS (default 5) maps per case
 #
+# "overhaul" turns on Fire_Overhaul and Building_Collapse; "stock" leaves both off.
 # Output per mode in testenv/user-<mode>/: firetest.jsonl (checks), show.jsonl (scene
 # trace + firewall check), show_00_scene.png / show_99_turn2.png (screenshots).
 # Needs the fire-tests branch; builds into OXCE/build-linux.
@@ -58,6 +59,8 @@ mods:
     id: Incendiary_Grenade
   - active: $overhaul
     id: Fire_Overhaul
+  - active: $overhaul
+    id: Building_Collapse
 options:
   playIntro: false
   skipNextTurnScreen: true
@@ -88,7 +91,8 @@ EOF
     run -fireTest "$U/firetest.jsonl"
     run -fireShow 1 -fireTest "$U/show.jsonl"
     run -firePump 1 -fireSeed 2 -fireTest "$U/pump.jsonl"   # seed 2: URBAN map with the gas station block
-    outs=("$U/firetest.jsonl" "$U/show.jsonl" "$U/pump.jsonl")
+    run -fireCollapse 1 -fireSeed 2 -fireTest "$U/collapse.jsonl"
+    outs=("$U/firetest.jsonl" "$U/show.jsonl" "$U/pump.jsonl" "$U/collapse.jsonl")
   fi
 
   echo "=== $mode"
