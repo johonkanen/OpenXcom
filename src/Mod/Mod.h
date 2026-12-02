@@ -462,6 +462,10 @@ public:
 	static int FIRE_BURN_TIME_PERCENT;    // fuel is scaled by this when a tile catches fire: burns fuel * % / 100 + 1 rounds (100 = stock)
 	static bool FIRE_BURNS_WALLS;         // a burnt-out fire also destroys the tile's flammable walls (crop rows, hedges, fences); stock leaves them to relight forever
 	static int FIRE_INCENDIARY_MIN_TURNS; // tiles hit by incendiary damage burn at least this many rounds, even without fuel (0 = stock)
+	static bool BUILDING_COLLAPSE;        // terrain left without support after damage falls down (stock: upper floors hover)
+	static int BUILDING_COLLAPSE_SPAN;    // how many tiles a floor carries sideways from its nearest support (wall or object below)
+	static int BUILDING_COLLAPSE_DAMAGE;  // HE damage to units on a collapsing tile or under it
+	static int BUILDING_COLLAPSE_SMOKE;   // dust: smoke put on the tile where the rubble lands
 	static std::string DEBRIEF_MUSIC_GOOD;
 	static std::string DEBRIEF_MUSIC_BAD;
 	static int DIFFICULTY_COEFFICIENT[5];

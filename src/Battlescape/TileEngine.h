@@ -77,6 +77,8 @@ public:
 	}
 
 private:
+	/// Tiles that hold themselves up for the collapse rule: hanging already when the battle started, or UFO/craft parts.
+	std::vector<char> _collapseExempt;
 	/**
 	 * Helper class storing cached visibility blockage data.
 	 */
@@ -241,6 +243,12 @@ public:
 	bool tryConcealUnit(BattleUnit* unit);
 	/// Applies gravity to anything that occupy this tile.
 	Tile *applyGravity(Tile *t);
+	/// Remembers which parts of the intact map hold themselves up (call when a battle starts or loads).
+	void initCollapse();
+	/// Marks which tiles are held up under the collapse rule with the given span.
+	std::vector<char> supportMap(int span) const;
+	/// Makes terrain without support fall down (buildingCollapse). Returns how many tiles collapsed.
+	int collapseUnsupported(BattleActionAttack attack = BattleActionAttack{ });
 
 	/// Drop item on ground.
 	void itemDrop(Tile *t, BattleItem *item, bool updateLight);
