@@ -5375,17 +5375,17 @@ int TileEngine::collapseUnsupported(BattleActionAttack attack)
 			land->setSmoke(Mod::BUILDING_COLLAPSE_SMOKE);
 		}
 	}
+	// drop units and items first: a unit knocked out by the damage would otherwise stay up in the air
+	for (Tile *t : fallen)
+	{
+		applyGravity(t);
+	}
 	for (BattleUnit *bu : hit)
 	{
 		if (Mod::BUILDING_COLLAPSE_DAMAGE > 0)
 		{
 			hitUnit(attack, bu, Position(0, 0, 0), type->getRandomDamage(Mod::BUILDING_COLLAPSE_DAMAGE), type, false);
 		}
-	}
-	// drop units and items: the tiles themselves first, then whatever stood on the next level up
-	for (Tile *t : fallen)
-	{
-		applyGravity(t);
 	}
 	return (int)fallen.size();
 }
