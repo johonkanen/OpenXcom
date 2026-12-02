@@ -7,6 +7,11 @@
 #   ./run-firetests.sh spread [TERRAIN...]
 #                                 spread study (both modes): incendiary throws at random spots of
 #                                 each terrain (default CULTA FOREST JUNGLE), grouped by vegetation
+#   ./run-firetests.sh support [CASE...]
+#                                 building support scan (groundwork for collapse): for intact maps,
+#                                 how many tiles above ground would hang unsupported per span limit.
+#                                 CASE = TERRAIN or TERRAIN:UFO or TERRAIN:none:MISSION;
+#                                 SUPPORT_SEEDS (default 5) maps per case
 #
 # Output per mode in testenv/user-<mode>/: firetest.jsonl (checks), show.jsonl (scene
 # trace + firewall check), show_00_scene.png / show_99_turn2.png (screenshots).
@@ -17,6 +22,12 @@ T=$ROOT/testenv
 BIN=$ROOT/OXCE/build-linux/bin/openxcom
 MODES=${1:-overhaul stock}
 SPREAD=""
+SUPPORT=""
+if [ "${1:-}" = support ]; then
+  shift
+  SUPPORT=${*:-CULTA FOREST JUNGLE DESERT MOUNT POLAR URBAN:none:STR_TERROR_MISSION CULTA:STR_LARGE_SCOUT CULTA:STR_ABDUCTOR FOREST:STR_TERROR_SHIP CULTA:STR_BATTLESHIP DESERT:STR_SUPPLY_SHIP}
+  MODES=${SUPPORT_MODES:-overhaul}
+fi
 if [ "${1:-}" = spread ]; then
   shift
   SPREAD=${*:-CULTA FOREST JUNGLE}
@@ -56,7 +67,19 @@ options:
 EOF
   run() { (cd "$T" && SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 180 "$BIN" -data "$T/data" -user "$U" -cfg "$U" "$@" >/dev/null 2>&1) || true; }
   outs=()
-  if [ -n "$SPREAD" ]; then
+  if [ -n "$SUPPORT" ]; then
+    for c in $SUPPORT; do
+      IFS=: read -r terrain ufo mission <<<"$c"
+      args=(-fireSupport "$terrain")
+      [ -n "$ufo" ] && args+=(-fireUfo "$ufo")
+      [ -n "$mission" ] && args+=(-fireMission "$mission")
+      for seed in $(seq 1 "${SUPPORT_SEEDS:-5}"); do
+        f="$U/support_${c//:/_}_$seed.jsonl"
+        run "${args[@]}" -fireSeed "$seed" -fireTest "$f"
+        outs+=("$f")
+      done
+    done
+  elif [ -n "$SPREAD" ]; then
     for terrain in $SPREAD; do
       run -fireSpread "$terrain" -fireTest "$U/spread_$terrain.jsonl"
       outs+=("$U/spread_$terrain.jsonl")

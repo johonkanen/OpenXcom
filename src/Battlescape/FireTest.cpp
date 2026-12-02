@@ -20,6 +20,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <climits>
+#include <deque>
+#include <map>
 #include "../Mod/RuleDamageType.h"
 #include <fstream>
 #include <sstream>
@@ -43,6 +46,8 @@
 #include "../Mod/MapDataSet.h"
 #include "../Mod/RuleSoldier.h"
 #include "../Mod/RuleUfo.h"
+#include "../Mod/RuleCraft.h"
+#include "../Mod/RuleTerrain.h"
 #include "../Savegame/SavedGame.h"
 #include "../Savegame/SavedBattleGame.h"
 #include "../Savegame/Base.h"
@@ -85,6 +90,9 @@ struct Runner
 	bool pump = false;         // -firePump 1: gas station test on an URBAN map
 	uint64_t seed = 0;         // -fireSeed <n>: override the battle seed (to find a map with a gas station)
 	uint64_t pumpRng = 0;      // -firePumpRng <n>: reseed after map generation, to repeat the pump test with other dice
+	std::string supportTerrain; // -fireSupport <terrain>: only the building support scan, on that terrain
+	std::string ufoType = "STR_SMALL_SCOUT"; // -fireUfo <type|none>: UFO on the map (none: no UFO, mission from -fireMission)
+	std::string missionType = "STR_UFO_GROUND_ASSAULT"; // -fireMission <type>: used when -fireUfo none
 	int pumpsLast = 0;
 	std::string pumpGone;
 	// gas pump test state
@@ -1000,6 +1008,206 @@ void runSpreadStudy(SavedBattleGame *save)
 
 /// The real incendiary grenade blast (item damage type, power and blast radius through TileEngine::explode):
 /// how far the flames reach on open ground.
+// ---------------------------------------------------------------- building support scan (-fireSupport <terrain>)
+// Groundwork for building collapse: which parts of an UNDAMAGED map would count as unsupported under a
+// simple support rule, for each span limit. The rule:
+//  - everything on level 0 stands on the ground;
+//  - a tile on a higher level is held up directly if a wall or object of a supported tile one level down
+//    sits under it (its own column, or the west wall of the tile to the east / north wall of the tile to the
+//    south, which lie on its edges);
+//  - optionally, a tile with an indestructible part (armour 255: base walls) or a part of the UFO or craft
+//    holds itself up (the small scout hovers over the grass on a single centre column);
+//  - from there floors and objects carry sideways up to <span> tiles, like a ceiling over a room or a tree
+//    crown spread around its trunk; an object also rests on a supported object diagonally below it (jungle
+//    tree crowns leave a gap right above the trunk top);
+//  - a wall with no floor under it (barn gables) is held by the tile on the other side of it.
+// A collapse rule is only usable at a span where intact maps have 0 unsupported tiles.
+
+bool hasParts(Tile *t)
+{
+	if (!t) return false;
+	for (int p = O_FLOOR; p < O_MAX; ++p) if (t->getMapData((TilePart)p)) return true;
+	return false;
+}
+
+std::set<MapDataSet*> vehicleSets; // terrain sets of the UFO and the craft on the map
+
+bool hasIndestructible(Tile *t)
+{
+	for (int p = O_FLOOR; p < O_MAX; ++p)
+	{
+		MapData *m = t->getMapData((TilePart)p);
+		if (m && (m->getArmor() >= 255 || vehicleSets.count(m->getDataset()))) return true;
+	}
+	return false;
+}
+
+std::vector<char> supportMap(SavedBattleGame *save, int span, bool hardHoldsItself)
+{
+	const int X = save->getMapSizeX(), Y = save->getMapSizeY(), Z = save->getMapSizeZ();
+	std::vector<char> sup(X * Y * Z, 0);
+	auto idx = [&](int x, int y, int z) { return (z * Y + y) * X + x; };
+	auto tile = [&](int x, int y, int z) -> Tile* { return (x < 0 || y < 0 || x >= X || y >= Y) ? nullptr : save->getTile(Position(x, y, z)); };
+	for (int i = 0; i < X * Y; ++i) sup[i] = 1;
+	for (int z = 1; z < Z; ++z)
+	{
+		std::vector<int> dist(X * Y, INT_MAX);
+		std::deque<int> q;
+		for (int y = 0; y < Y; ++y)
+			for (int x = 0; x < X; ++x)
+			{
+				Tile *t = tile(x, y, z);
+				if (!hasParts(t)) continue;
+				bool direct = hardHoldsItself && hasIndestructible(t);
+				Tile *b = tile(x, y, z - 1);
+				if (b && sup[idx(x, y, z - 1)] && (b->getMapData(O_OBJECT) || b->getMapData(O_WESTWALL) || b->getMapData(O_NORTHWALL))) direct = true;
+				Tile *e = tile(x + 1, y, z - 1);
+				if (e && sup[idx(x + 1, y, z - 1)] && e->getMapData(O_WESTWALL)) direct = true;
+				Tile *s = tile(x, y + 1, z - 1);
+				if (s && sup[idx(x, y + 1, z - 1)] && s->getMapData(O_NORTHWALL)) direct = true;
+				if (!direct && t->getMapData(O_OBJECT))
+				{
+					// big tree crowns rest on the trunk top diagonally below them
+					for (int dy = -1; dy <= 1 && !direct; ++dy)
+						for (int dx = -1; dx <= 1 && !direct; ++dx)
+						{
+							Tile *n = tile(x + dx, y + dy, z - 1);
+							if (n && n->getMapData(O_OBJECT) && sup[idx(x + dx, y + dy, z - 1)]) direct = true;
+						}
+				}
+				if (direct) { dist[y * X + x] = 0; q.push_back(y * X + x); }
+			}
+		while (!q.empty())
+		{
+			int c = q.front(); q.pop_front();
+			if (dist[c] >= span) continue;
+			int cx = c % X, cy = c / X;
+			const int d8[8][2] = { {1,0}, {-1,0}, {0,1}, {0,-1}, {1,1}, {1,-1}, {-1,1}, {-1,-1} };
+			const bool fromObject = tile(cx, cy, z)->getMapData(O_OBJECT) != nullptr;
+			for (auto &d : d8)
+			{
+				Tile *n = tile(cx + d[0], cy + d[1], z);
+				if (!n || !(n->getMapData(O_FLOOR) || n->getMapData(O_OBJECT))) continue;
+				if (d[0] && d[1] && !(fromObject && n->getMapData(O_OBJECT))) continue; // crown pieces may touch only at corners
+				int ni = (cy + d[1]) * X + cx + d[0];
+				if (dist[ni] <= dist[c] + 1) continue;
+				dist[ni] = dist[c] + 1;
+				q.push_back(ni);
+			}
+		}
+		for (int y = 0; y < Y; ++y)
+			for (int x = 0; x < X; ++x)
+			{
+				Tile *t = tile(x, y, z);
+				if (dist[y * X + x] != INT_MAX || !t || t->getMapData(O_FLOOR)) continue;
+				if ((t->getMapData(O_WESTWALL) && x > 0 && dist[y * X + x - 1] != INT_MAX)
+					|| (t->getMapData(O_NORTHWALL) && y > 0 && dist[(y - 1) * X + x] != INT_MAX))
+					dist[y * X + x] = span;
+			}
+		for (int i = 0; i < X * Y; ++i) sup[z * X * Y + i] = dist[i] != INT_MAX;
+	}
+	return sup;
+}
+
+int armourOf(Tile *t)
+{
+	int a = 0;
+	for (int p = O_FLOOR; p < O_MAX; ++p) if (t->getMapData((TilePart)p)) a = std::max(a, t->getMapData((TilePart)p)->getArmor());
+	return a;
+}
+
+std::string partName(MapData *m)
+{
+	if (!m) return "-";
+	MapDataSet *set = m->getDataset();
+	int i = 0;
+	for (; i < (int)set->getSize(); ++i) if (set->getObject(i) == m) break;
+	return set->getName() + "#" + std::to_string(i);
+}
+
+void runSupportScan(SavedBattleGame *save)
+{
+	const int X = save->getMapSizeX(), Y = save->getMapSizeY(), Z = save->getMapSizeZ();
+	vehicleSets.clear();
+	auto addSets = [](RuleTerrain *rt) { if (rt) for (auto *ds : *rt->getMapDataSets()) vehicleSets.insert(ds); };
+	if (runner.ufoType != "none") addSets(save->getMod()->getUfo(runner.ufoType, true)->getBattlescapeTerrainData());
+	addSets(save->getMod()->getCraft("STR_SKYRANGER", true)->getBattlescapeTerrainData());
+	int upper = 0;
+	for (int z = 1; z < Z; ++z) for (int y = 0; y < Y; ++y) for (int x = 0; x < X; ++x) if (hasParts(save->getTile(Position(x, y, z)))) ++upper;
+	const std::string name = "support_" + runner.supportTerrain + (runner.ufoType == "none" ? "" : "_" + runner.ufoType);
+	std::ostringstream d;
+	d << "map " << X << "x" << Y << "x" << Z << ", " << upper << " tiles with parts above ground; unsupported by span (UFO, craft and armour-255 parts hold themselves):";
+	const int spans[] = { 0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 1000 };
+	int minSpan = -1;
+	for (int span : spans)
+	{
+		std::vector<char> sup = supportMap(save, span, true);
+		int bad = 0;
+		for (int i = X * Y; i < X * Y * Z; ++i) if (!sup[i] && hasParts(save->getTile(i))) ++bad;
+		d << " " << (span == 1000 ? std::string("inf") : std::to_string(span)) << ":" << bad;
+		if (bad == 0 && minSpan < 0) minSpan = span;
+	}
+	{
+		std::vector<char> sup = supportMap(save, 1000, false);
+		int bad = 0;
+		for (int i = X * Y; i < X * Y * Z; ++i) if (!sup[i] && hasParts(save->getTile(i))) ++bad;
+		d << "; without that, span inf: " << bad;
+	}
+	d << "; smallest clean span " << (minSpan < 0 ? std::string("none") : minSpan == 1000 ? std::string("inf") : std::to_string(minSpan));
+	// what is still hanging at span 6 (or at inf if that is clean but 6 is not): samples
+	for (int span : { 6, 1000 })
+	{
+		std::vector<char> sup = supportMap(save, span, true);
+		std::map<std::string, int> kinds;
+		std::vector<std::string> samples;
+		for (int i = X * Y; i < X * Y * Z; ++i)
+		{
+			Tile *t = save->getTile(i);
+			if (sup[i] || !hasParts(t)) continue;
+			std::string k = partName(t->getMapData(O_FLOOR)) + "/" + partName(t->getMapData(O_WESTWALL)) + "/" + partName(t->getMapData(O_NORTHWALL)) + "/" + partName(t->getMapData(O_OBJECT));
+			if (kinds[k]++ == 0 && samples.size() < 8)
+			{
+				Tile *b = save->getBelowTile(t);
+				std::string below = partName(b->getMapData(O_FLOOR)) + "/" + partName(b->getMapData(O_WESTWALL)) + "/" + partName(b->getMapData(O_NORTHWALL)) + "/" + partName(b->getMapData(O_OBJECT));
+				samples.push_back(str(t->getPosition()) + " " + k + " (armour " + std::to_string(armourOf(t)) + ", below " + below + ")");
+			}
+		}
+		if (samples.empty()) continue;
+		d << "; hanging at span " << (span == 1000 ? std::string("inf") : std::to_string(span)) << " (floor/west/north/object), e.g.:";
+		for (auto &s : samples) d << " " << s << ";";
+	}
+	if (getenv("SUPPORT_DUMP"))
+	{
+		std::vector<char> sup = supportMap(save, 1000, true);
+		for (int i = X * Y; i < X * Y * Z; ++i)
+		{
+			Tile *t = save->getTile(i);
+			if (sup[i] || !hasParts(t)) continue;
+			Position c = t->getPosition();
+			for (int z = 0; z <= c.z; ++z)
+			{
+				runner.out << "{\"dump_z\":" << z << "}" << std::endl;
+				for (int y = c.y - 3; y <= c.y + 3; ++y)
+				{
+					std::string row;
+					for (int x = c.x - 3; x <= c.x + 3; ++x)
+					{
+						Tile *u = (x < 0 || y < 0 || x >= X || y >= Y) ? nullptr : save->getTile(Position(x, y, z));
+						std::string cell = u ? partName(u->getMapData(O_FLOOR)) + "/" + partName(u->getMapData(O_WESTWALL)) + "/" + partName(u->getMapData(O_NORTHWALL)) + "/" + partName(u->getMapData(O_OBJECT)) : "out";
+						if (u && z == c.z) cell += sup[u->getPosition().z * X * Y + u->getPosition().y * X + u->getPosition().x] ? "+" : "!";
+						row += cell + std::string(28 - std::min<size_t>(27, cell.size()), ' ');
+					}
+					runner.out << "\"" << row << "\"" << std::endl;
+				}
+			}
+			break;
+		}
+	}
+	report(name, minSpan >= 0, d.str());
+	runner.out << "{\"support\":{\"terrain\":\"" << runner.supportTerrain << "\",\"ufo\":\"" << runner.ufoType << "\",\"seed\":" << (runner.seed ? runner.seed : SEED)
+		<< ",\"minSpan\":" << minSpan << "}}" << std::endl;
+}
+
 void testGrenadeReach(SavedBattleGame *save)
 {
 	const std::string name = "incendiary_grenade_reach";
@@ -1461,6 +1669,18 @@ bool requested()
 		{
 			runner.seed = std::stoull(args[i + 1]);
 		}
+		if (args[i] == "-fireSupport")
+		{
+			runner.supportTerrain = args[i + 1];
+		}
+		if (args[i] == "-fireUfo")
+		{
+			runner.ufoType = args[i + 1];
+		}
+		if (args[i] == "-fireMission")
+		{
+			runner.missionType = args[i + 1];
+		}
 		if (args[i] == "-fireSpread")
 		{
 			runner.spreadTerrain = args[i + 1];
@@ -1511,15 +1731,20 @@ void startBattle(Game *game)
 
 	SavedBattleGame *bgame = new SavedBattleGame(game->getMod(), game->getLanguage());
 	save->setBattleGame(bgame);
-	bgame->setMissionType("STR_UFO_GROUND_ASSAULT");
+	const bool noUfo = !runner.supportTerrain.empty() && runner.ufoType == "none";
+	bgame->setMissionType(noUfo ? runner.missionType : "STR_UFO_GROUND_ASSAULT");
 	BattlescapeGenerator bgen = BattlescapeGenerator(game);
-	bgen.setTerrain(game->getMod()->getTerrain(runner.pump ? "URBAN" : runner.spreadTerrain.empty() ? "CULTA" : runner.spreadTerrain, true));
-	Ufo *ufo = new Ufo(mod->getUfo("STR_SMALL_SCOUT", true), 1);
-	ufo->setId(1);
-	ufo->setStatus(Ufo::LANDED);
-	craft->setDestination(ufo);
-	save->getUfos()->push_back(ufo);
-	bgen.setUfo(ufo);
+	bgen.setTerrain(game->getMod()->getTerrain(runner.pump ? "URBAN" : !runner.supportTerrain.empty() ? runner.supportTerrain
+		: runner.spreadTerrain.empty() ? "CULTA" : runner.spreadTerrain, true));
+	if (!noUfo)
+	{
+		Ufo *ufo = new Ufo(mod->getUfo(runner.supportTerrain.empty() ? "STR_SMALL_SCOUT" : runner.ufoType, true), 1);
+		ufo->setId(1);
+		ufo->setStatus(Ufo::LANDED);
+		craft->setDestination(ufo);
+		save->getUfos()->push_back(ufo);
+		bgen.setUfo(ufo);
+	}
 	craft->setSpeed(0);
 	bgen.setCraft(craft);
 	bgen.setWorldShade(0);
@@ -1560,6 +1785,12 @@ void think(BattlescapeState *bs)
 		{
 			if (startPump(bs)) runner.phase = Phase::PumpWait;
 			else finish(bs);
+			break;
+		}
+		if (!runner.supportTerrain.empty())
+		{
+			runSupportScan(save);
+			finish(bs);
 			break;
 		}
 		if (!runner.spreadTerrain.empty())
