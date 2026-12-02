@@ -474,6 +474,7 @@ void SavedBattleGame::loadMapResources(Mod *mod)
 	initUtilities(mod);
 	// matches up tiles and units
 	resetUnitTiles();
+	getTileEngine()->initCollapse();
 	getTileEngine()->calculateLighting(LL_AMBIENT, TileEngine::invalid, 0, true);
 	getTileEngine()->recalculateFOV();
 }
@@ -1210,6 +1211,8 @@ int SavedBattleGame::getBughuntMinTurn() const
  */
 void SavedBattleGame::startFirstTurn()
 {
+	getTileEngine()->initCollapse();
+
 	// this should be first tile with all items, even if unit is in reality on other tile.
 	Tile *inventoryTile = getSelectedUnit()->getTile();
 
@@ -2487,6 +2490,10 @@ void SavedBattleGame::prepareNewTurn()
 			}
 		}
 	}
+
+	// burnt-out floors and walls may leave terrain above them without support (buildingCollapse);
+	// lighting and vision are recalculated after the new turn starts
+	getTileEngine()->collapseUnsupported();
 
 	// prepare a list of tiles on fire/with smoke in them (smoke acts as fire intensity)
 	for (int i = 0; i < _mapsize_x * _mapsize_y * _mapsize_z; ++i)
