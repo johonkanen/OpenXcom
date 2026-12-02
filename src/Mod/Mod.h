@@ -464,6 +464,7 @@ public:
 	static int FIRE_INCENDIARY_MIN_TURNS; // tiles hit by incendiary damage burn at least this many rounds, even without fuel (0 = stock)
 	static bool BUILDING_COLLAPSE;        // terrain left without support after damage falls down (stock: upper floors hover)
 	static int BUILDING_COLLAPSE_SPAN;    // how many tiles a floor carries sideways from its nearest support (wall or object below)
+	static int BUILDING_COLLAPSE_CROWN_SPAN; // how far tree crowns and lamp heads (objects without a floor) reach from their trunk
 	static int BUILDING_COLLAPSE_DAMAGE;  // HE damage to units on a collapsing tile or under it
 	static int BUILDING_COLLAPSE_SMOKE;   // dust: smoke put on the tile where the rubble lands
 	static std::string DEBRIEF_MUSIC_GOOD;

@@ -245,8 +245,10 @@ public:
 	Tile *applyGravity(Tile *t);
 	/// Remembers which parts of the intact map hold themselves up (call when a battle starts or loads).
 	void initCollapse();
-	/// Marks which tiles are held up under the collapse rule with the given span.
-	std::vector<char> supportMap(int span) const;
+	/// Marks which tiles are held up under the collapse rule; `exempt` tiles hold themselves.
+	std::vector<char> supportMap(int span, const std::vector<char> &exempt) const;
+	/// Marks the tiles that have a part of a UFO or craft (these hold themselves up).
+	std::vector<char> vehicleTiles() const;
 	/// Makes terrain without support fall down (buildingCollapse). Returns how many tiles collapsed.
 	int collapseUnsupported(BattleActionAttack attack = BattleActionAttack{ });
 

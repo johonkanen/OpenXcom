@@ -198,6 +198,7 @@ int Mod::FIRE_INCENDIARY_MIN_TURNS;
 bool Mod::FIRE_BURNS_WALLS;
 bool Mod::BUILDING_COLLAPSE;
 int Mod::BUILDING_COLLAPSE_SPAN;
+int Mod::BUILDING_COLLAPSE_CROWN_SPAN;
 int Mod::BUILDING_COLLAPSE_DAMAGE;
 int Mod::BUILDING_COLLAPSE_SMOKE;
 bool Mod::FIRE_TRIGGERS_SELF_DESTRUCT;
@@ -289,6 +290,7 @@ void Mod::resetGlobalStatics()
 	FIRE_BURNS_WALLS = false;
 	BUILDING_COLLAPSE = false;
 	BUILDING_COLLAPSE_SPAN = 8;
+	BUILDING_COLLAPSE_CROWN_SPAN = 2;
 	BUILDING_COLLAPSE_DAMAGE = 20;
 	BUILDING_COLLAPSE_SMOKE = 6;
 	FIRE_TRIGGERS_SELF_DESTRUCT = false;
@@ -2791,6 +2793,7 @@ void Mod::loadConstants(const YAML::YamlNodeReader &reader)
 	reader.tryRead("fireBurnsWalls", FIRE_BURNS_WALLS);
 	reader.tryRead("buildingCollapse", BUILDING_COLLAPSE);
 	reader.tryRead("buildingCollapseSpan", BUILDING_COLLAPSE_SPAN);
+	reader.tryRead("buildingCollapseCrownSpan", BUILDING_COLLAPSE_CROWN_SPAN);
 	reader.tryRead("buildingCollapseDamage", BUILDING_COLLAPSE_DAMAGE);
 	reader.tryRead("buildingCollapseSmoke", BUILDING_COLLAPSE_SMOKE);
 	reader.tryRead("fireTriggersSelfDestruct", FIRE_TRIGGERS_SELF_DESTRUCT);
