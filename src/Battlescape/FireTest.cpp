@@ -93,6 +93,7 @@ struct Runner
 	std::string supportTerrain; // -fireSupport <terrain>: only the building support scan, on that terrain
 	std::string ufoType = "STR_SMALL_SCOUT"; // -fireUfo <type|none>: UFO on the map (none: no UFO, mission from -fireMission)
 	std::string missionType = "STR_UFO_GROUND_ASSAULT"; // -fireMission <type>: used when -fireUfo none
+	bool collapse = false;     // -fireCollapse 1: building collapse tests on an URBAN map
 	int pumpsLast = 0;
 	std::string pumpGone;
 	// gas pump test state
@@ -1208,6 +1209,114 @@ void runSupportScan(SavedBattleGame *save)
 		<< ",\"minSpan\":" << minSpan << "}}" << std::endl;
 }
 
+// ---------------------------------------------------------------- building collapse (-fireCollapse 1)
+
+// An upper floor tile of a building (not a UFO, nobody on it, walkable, with a free walkable tile under it),
+// at least `away` tiles from `avoid`.
+bool findUpperFloor(SavedBattleGame *save, Position &pos, Position avoid, int away)
+{
+	const int X = save->getMapSizeX(), Y = save->getMapSizeY(), m = Mod::BUILDING_COLLAPSE_SPAN + 2;
+	for (int y = m; y < Y - m; ++y)
+		for (int x = m; x < X - m; ++x)
+		{
+			Position p(x, y, 1);
+			if (Position::distance2d(p, avoid) < away) continue;
+			Tile *t = save->getTile(p), *b = save->getTile(Position(x, y, 0));
+			MapData *f = t->getMapData(O_FLOOR);
+			if (!f || f->getDataset()->getName() != "URBAN" || f->getArmor() >= 255 || t->getMapData(O_OBJECT) || t->getUnit()) continue;
+			if (!b->getMapData(O_FLOOR) || b->getMapData(O_OBJECT) || b->getUnit()) continue;
+			if (!save->getTile(Position(x, y, 2)) || !save->getTile(Position(x, y, 2))->hasNoFloor(save)) continue; // room to stand
+			pos = p;
+			return true;
+		}
+	return false;
+}
+
+void runCollapseTests(SavedBattleGame *save)
+{
+	TileEngine *te = save->getTileEngine();
+	const bool on = Mod::BUILDING_COLLAPSE;
+	auto countParts = [&]() { int n = 0; for (int i = 0; i < save->getMapSizeXYZ(); ++i) for (int p = O_FLOOR; p < O_MAX; ++p) if (save->getTile(i)->getMapData((TilePart)p)) ++n; return n; };
+	std::ostringstream cfg;
+	cfg << "buildingCollapse " << on << ", span " << Mod::BUILDING_COLLAPSE_SPAN << ", damage " << Mod::BUILDING_COLLAPSE_DAMAGE << ", smoke " << Mod::BUILDING_COLLAPSE_SMOKE;
+
+	// 1. nothing falls on an intact map
+	{
+		const int before = countParts();
+		const int fell = te->collapseUnsupported();
+		report("collapse_intact_map", fell == 0 && countParts() == before, cfg.str() + "; " + std::to_string(fell) + " tiles fell on the intact map");
+	}
+
+	// 2. knock out every wall and object on the ground floor under a building: its upper floor comes down
+	Position top;
+	if (!findUpperFloor(save, top, Position(-100, -100, 0), 0))
+	{
+		report("collapse_building", false, "no building with an upper floor on this map");
+		return;
+	}
+	{
+		Position below = top - Position(0, 0, 1);
+		BattleUnit *upstairs = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, top);
+		BattleUnit *downstairs = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, below);
+		const int hpUp = upstairs->getHealth(), hpDown = downstairs->getHealth();
+		const int r = Mod::BUILDING_COLLAPSE_SPAN + 1;
+		int removed = 0;
+		for (int y = top.y - r; y <= top.y + r; ++y)
+			for (int x = top.x - r; x <= top.x + r; ++x)
+			{
+				Tile *t = save->getTile(Position(x, y, 0));
+				if (!t) continue;
+				for (TilePart part : { O_WESTWALL, O_NORTHWALL, O_OBJECT })
+					if (t->getMapData(part)) { t->setMapData(nullptr, -1, -1, part); ++removed; }
+			}
+		int upperBefore = 0;
+		for (int i = save->getMapSizeX() * save->getMapSizeY(); i < save->getMapSizeXYZ(); ++i) if (hasParts(save->getTile(i))) ++upperBefore;
+		const int fell = te->collapseUnsupported();
+		Tile *topTile = save->getTile(top);
+		auto *falling = save->getFallingUnits();
+		const bool upFalls = std::find(falling->begin(), falling->end(), upstairs) != falling->end();
+		std::ostringstream d;
+		d << cfg.str() << "; building at " << str(top) << ": removed " << removed << " ground-floor walls/objects within " << r
+		  << " tiles, " << fell << " of " << upperBefore << " upper tiles fell; upper floor there " << (topTile->getMapData(O_FLOOR) ? "still up" : "gone")
+		  << "; sectoid upstairs " << hpUp << "->" << upstairs->getHealth() << (upFalls ? " and falling" : " not falling")
+		  << ", sectoid below " << hpDown << "->" << downstairs->getHealth() << ", dust on the ground " << save->getTile(below)->getSmoke();
+		bool pass;
+		if (on)
+			pass = fell > 0 && !topTile->getMapData(O_FLOOR) && upFalls && upstairs->getHealth() < hpUp && downstairs->getHealth() < hpDown
+				&& (Mod::BUILDING_COLLAPSE_SMOKE == 0 || save->getTile(below)->getSmoke() > 0);
+		else
+			pass = fell == 0 && topTile->getMapData(O_FLOOR) && upstairs->getHealth() == hpUp; // stock: the floor hovers
+		report("collapse_building", pass, d.str());
+		save->getFallingUnits()->clear();
+		save->setUnitsFalling(false);
+		retire(save, upstairs);
+		retire(save, downstairs);
+	}
+
+	// 3. a real HE blast inside another building
+	Position top2;
+	if (!findUpperFloor(save, top2, top, Mod::BUILDING_COLLAPSE_SPAN + 5))
+	{
+		report("collapse_by_explosion", true, "no second building far enough away (informational)");
+		return;
+	}
+	{
+		int upperBefore = 0;
+		for (int i = save->getMapSizeX() * save->getMapSizeY(); i < save->getMapSizeXYZ(); ++i) if (hasParts(save->getTile(i))) ++upperBefore;
+		Position ground = top2 - Position(0, 0, 1);
+		const RuleItem *bomb = save->getMod()->getItem("STR_HIGH_EXPLOSIVE", true);
+		te->explode(BattleActionAttack{ }, ground.toVoxel() + Position(8, 8, 2), bomb->getPower(), bomb->getDamageType(), bomb->getExplosionRadius(BattleActionAttack{ }));
+		int upperAfter = 0;
+		for (int i = save->getMapSizeX() * save->getMapSizeY(); i < save->getMapSizeXYZ(); ++i) if (hasParts(save->getTile(i))) ++upperAfter;
+		std::ostringstream d;
+		d << cfg.str() << "; high explosive (power " << bomb->getPower() << ") on the ground floor under " << str(top2) << ": upper tiles " << upperBefore << " -> " << upperAfter
+		  << ", upper floor there " << (save->getTile(top2)->getMapData(O_FLOOR) ? "still up" : "gone") << " (informational)";
+		report("collapse_by_explosion", true, d.str());
+		save->getFallingUnits()->clear();
+		save->setUnitsFalling(false);
+	}
+}
+
 void testGrenadeReach(SavedBattleGame *save)
 {
 	const std::string name = "incendiary_grenade_reach";
@@ -1669,6 +1778,10 @@ bool requested()
 		{
 			runner.seed = std::stoull(args[i + 1]);
 		}
+		if (args[i] == "-fireCollapse")
+		{
+			runner.collapse = args[i + 1] != "0";
+		}
 		if (args[i] == "-fireSupport")
 		{
 			runner.supportTerrain = args[i + 1];
@@ -1734,7 +1847,7 @@ void startBattle(Game *game)
 	const bool noUfo = !runner.supportTerrain.empty() && runner.ufoType == "none";
 	bgame->setMissionType(noUfo ? runner.missionType : "STR_UFO_GROUND_ASSAULT");
 	BattlescapeGenerator bgen = BattlescapeGenerator(game);
-	bgen.setTerrain(game->getMod()->getTerrain(runner.pump ? "URBAN" : !runner.supportTerrain.empty() ? runner.supportTerrain
+	bgen.setTerrain(game->getMod()->getTerrain(runner.pump || runner.collapse ? "URBAN" : !runner.supportTerrain.empty() ? runner.supportTerrain
 		: runner.spreadTerrain.empty() ? "CULTA" : runner.spreadTerrain, true));
 	if (!noUfo)
 	{
@@ -1785,6 +1898,12 @@ void think(BattlescapeState *bs)
 		{
 			if (startPump(bs)) runner.phase = Phase::PumpWait;
 			else finish(bs);
+			break;
+		}
+		if (runner.collapse)
+		{
+			runCollapseTests(save);
+			finish(bs);
 			break;
 		}
 		if (!runner.supportTerrain.empty())
