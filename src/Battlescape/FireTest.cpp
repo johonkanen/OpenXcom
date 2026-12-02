@@ -93,7 +93,9 @@ struct Runner
 	std::string supportTerrain; // -fireSupport <terrain>: only the building support scan, on that terrain
 	std::string ufoType = "STR_SMALL_SCOUT"; // -fireUfo <type|none>: UFO on the map (none: no UFO, mission from -fireMission)
 	std::string missionType = "STR_UFO_GROUND_ASSAULT"; // -fireMission <type>: used when -fireUfo none
-	bool collapse = false;     // -fireCollapse 1: building collapse tests on an URBAN map
+	bool collapse = false;     // -fireCollapse 1|<terrain>: building collapse tests (1 = URBAN)
+	std::string collapseTerrain = "URBAN";
+	std::vector<std::string> trunksDone;
 	int pumpsLast = 0;
 	std::string pumpGone;
 	// gas pump test state
@@ -1010,104 +1012,15 @@ void runSpreadStudy(SavedBattleGame *save)
 /// The real incendiary grenade blast (item damage type, power and blast radius through TileEngine::explode):
 /// how far the flames reach on open ground.
 // ---------------------------------------------------------------- building support scan (-fireSupport <terrain>)
-// Groundwork for building collapse: which parts of an UNDAMAGED map would count as unsupported under a
-// simple support rule, for each span limit. The rule:
-//  - everything on level 0 stands on the ground;
-//  - a tile on a higher level is held up directly if a wall or object of a supported tile one level down
-//    sits under it (its own column, or the west wall of the tile to the east / north wall of the tile to the
-//    south, which lie on its edges);
-//  - optionally, a tile with an indestructible part (armour 255: base walls) or a part of the UFO or craft
-//    holds itself up (the small scout hovers over the grass on a single centre column);
-//  - from there floors and objects carry sideways up to <span> tiles, like a ceiling over a room or a tree
-//    crown spread around its trunk; an object also rests on a supported object diagonally below it (jungle
-//    tree crowns leave a gap right above the trunk top);
-//  - a wall with no floor under it (barn gables) is held by the tile on the other side of it.
-// A collapse rule is only usable at a span where intact maps have 0 unsupported tiles.
+// Groundwork for building collapse: which parts of an UNDAMAGED map the engine's collapse rule
+// (TileEngine::supportMap) would leave hanging, for each span limit. UFO and craft parts hold themselves.
+// A span is only usable where intact maps have 0 hanging tiles (the engine keeps any that do hang up anyway).
 
 bool hasParts(Tile *t)
 {
 	if (!t) return false;
 	for (int p = O_FLOOR; p < O_MAX; ++p) if (t->getMapData((TilePart)p)) return true;
 	return false;
-}
-
-std::set<MapDataSet*> vehicleSets; // terrain sets of the UFO and the craft on the map
-
-bool hasIndestructible(Tile *t)
-{
-	for (int p = O_FLOOR; p < O_MAX; ++p)
-	{
-		MapData *m = t->getMapData((TilePart)p);
-		if (m && (m->getArmor() >= 255 || vehicleSets.count(m->getDataset()))) return true;
-	}
-	return false;
-}
-
-std::vector<char> supportMap(SavedBattleGame *save, int span, bool hardHoldsItself)
-{
-	const int X = save->getMapSizeX(), Y = save->getMapSizeY(), Z = save->getMapSizeZ();
-	std::vector<char> sup(X * Y * Z, 0);
-	auto idx = [&](int x, int y, int z) { return (z * Y + y) * X + x; };
-	auto tile = [&](int x, int y, int z) -> Tile* { return (x < 0 || y < 0 || x >= X || y >= Y) ? nullptr : save->getTile(Position(x, y, z)); };
-	for (int i = 0; i < X * Y; ++i) sup[i] = 1;
-	for (int z = 1; z < Z; ++z)
-	{
-		std::vector<int> dist(X * Y, INT_MAX);
-		std::deque<int> q;
-		for (int y = 0; y < Y; ++y)
-			for (int x = 0; x < X; ++x)
-			{
-				Tile *t = tile(x, y, z);
-				if (!hasParts(t)) continue;
-				bool direct = hardHoldsItself && hasIndestructible(t);
-				Tile *b = tile(x, y, z - 1);
-				if (b && sup[idx(x, y, z - 1)] && (b->getMapData(O_OBJECT) || b->getMapData(O_WESTWALL) || b->getMapData(O_NORTHWALL))) direct = true;
-				Tile *e = tile(x + 1, y, z - 1);
-				if (e && sup[idx(x + 1, y, z - 1)] && e->getMapData(O_WESTWALL)) direct = true;
-				Tile *s = tile(x, y + 1, z - 1);
-				if (s && sup[idx(x, y + 1, z - 1)] && s->getMapData(O_NORTHWALL)) direct = true;
-				if (!direct && t->getMapData(O_OBJECT))
-				{
-					// big tree crowns rest on the trunk top diagonally below them
-					for (int dy = -1; dy <= 1 && !direct; ++dy)
-						for (int dx = -1; dx <= 1 && !direct; ++dx)
-						{
-							Tile *n = tile(x + dx, y + dy, z - 1);
-							if (n && n->getMapData(O_OBJECT) && sup[idx(x + dx, y + dy, z - 1)]) direct = true;
-						}
-				}
-				if (direct) { dist[y * X + x] = 0; q.push_back(y * X + x); }
-			}
-		while (!q.empty())
-		{
-			int c = q.front(); q.pop_front();
-			if (dist[c] >= span) continue;
-			int cx = c % X, cy = c / X;
-			const int d8[8][2] = { {1,0}, {-1,0}, {0,1}, {0,-1}, {1,1}, {1,-1}, {-1,1}, {-1,-1} };
-			const bool fromObject = tile(cx, cy, z)->getMapData(O_OBJECT) != nullptr;
-			for (auto &d : d8)
-			{
-				Tile *n = tile(cx + d[0], cy + d[1], z);
-				if (!n || !(n->getMapData(O_FLOOR) || n->getMapData(O_OBJECT))) continue;
-				if (d[0] && d[1] && !(fromObject && n->getMapData(O_OBJECT))) continue; // crown pieces may touch only at corners
-				int ni = (cy + d[1]) * X + cx + d[0];
-				if (dist[ni] <= dist[c] + 1) continue;
-				dist[ni] = dist[c] + 1;
-				q.push_back(ni);
-			}
-		}
-		for (int y = 0; y < Y; ++y)
-			for (int x = 0; x < X; ++x)
-			{
-				Tile *t = tile(x, y, z);
-				if (dist[y * X + x] != INT_MAX || !t || t->getMapData(O_FLOOR)) continue;
-				if ((t->getMapData(O_WESTWALL) && x > 0 && dist[y * X + x - 1] != INT_MAX)
-					|| (t->getMapData(O_NORTHWALL) && y > 0 && dist[(y - 1) * X + x] != INT_MAX))
-					dist[y * X + x] = span;
-			}
-		for (int i = 0; i < X * Y; ++i) sup[z * X * Y + i] = dist[i] != INT_MAX;
-	}
-	return sup;
 }
 
 int armourOf(Tile *t)
@@ -1129,36 +1042,35 @@ std::string partName(MapData *m)
 void runSupportScan(SavedBattleGame *save)
 {
 	const int X = save->getMapSizeX(), Y = save->getMapSizeY(), Z = save->getMapSizeZ();
-	vehicleSets.clear();
-	auto addSets = [](RuleTerrain *rt) { if (rt) for (auto *ds : *rt->getMapDataSets()) vehicleSets.insert(ds); };
-	if (runner.ufoType != "none") addSets(save->getMod()->getUfo(runner.ufoType, true)->getBattlescapeTerrainData());
-	addSets(save->getMod()->getCraft("STR_SKYRANGER", true)->getBattlescapeTerrainData());
+	TileEngine *te = save->getTileEngine();
+	const std::vector<char> vehicle = te->vehicleTiles(), none;
+	auto supportMap = [&](int span, bool vehicles) { return te->supportMap(span, vehicles ? vehicle : none); };
 	int upper = 0;
 	for (int z = 1; z < Z; ++z) for (int y = 0; y < Y; ++y) for (int x = 0; x < X; ++x) if (hasParts(save->getTile(Position(x, y, z)))) ++upper;
 	const std::string name = "support_" + runner.supportTerrain + (runner.ufoType == "none" ? "" : "_" + runner.ufoType);
 	std::ostringstream d;
-	d << "map " << X << "x" << Y << "x" << Z << ", " << upper << " tiles with parts above ground; unsupported by span (UFO, craft and armour-255 parts hold themselves):";
+	d << "map " << X << "x" << Y << "x" << Z << ", " << upper << " tiles with parts above ground; unsupported by span (UFO and craft parts hold themselves):";
 	const int spans[] = { 0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 1000 };
 	int minSpan = -1;
 	for (int span : spans)
 	{
-		std::vector<char> sup = supportMap(save, span, true);
+		std::vector<char> sup = supportMap(span, true);
 		int bad = 0;
 		for (int i = X * Y; i < X * Y * Z; ++i) if (!sup[i] && hasParts(save->getTile(i))) ++bad;
 		d << " " << (span == 1000 ? std::string("inf") : std::to_string(span)) << ":" << bad;
 		if (bad == 0 && minSpan < 0) minSpan = span;
 	}
 	{
-		std::vector<char> sup = supportMap(save, 1000, false);
+		std::vector<char> sup = supportMap(1000, false);
 		int bad = 0;
 		for (int i = X * Y; i < X * Y * Z; ++i) if (!sup[i] && hasParts(save->getTile(i))) ++bad;
-		d << "; without that, span inf: " << bad;
+		d << "; without UFO/craft exemption, span inf: " << bad;
 	}
 	d << "; smallest clean span " << (minSpan < 0 ? std::string("none") : minSpan == 1000 ? std::string("inf") : std::to_string(minSpan));
 	// what is still hanging at span 6 (or at inf if that is clean but 6 is not): samples
 	for (int span : { 6, 1000 })
 	{
-		std::vector<char> sup = supportMap(save, span, true);
+		std::vector<char> sup = supportMap(span, true);
 		std::map<std::string, int> kinds;
 		std::vector<std::string> samples;
 		for (int i = X * Y; i < X * Y * Z; ++i)
@@ -1179,7 +1091,7 @@ void runSupportScan(SavedBattleGame *save)
 	}
 	if (getenv("SUPPORT_DUMP"))
 	{
-		std::vector<char> sup = supportMap(save, 1000, true);
+		std::vector<char> sup = supportMap(1000, true);
 		for (int i = X * Y; i < X * Y * Z; ++i)
 		{
 			Tile *t = save->getTile(i);
@@ -1232,6 +1144,52 @@ bool findUpperFloor(SavedBattleGame *save, Position &pos, Position avoid, int aw
 	return false;
 }
 
+std::string loftTop(MapData *m)
+{
+	if (!m) return "-";
+	std::string r;
+	for (int l = 0; l < 12; ++l) r += m->getLoftID(l) ? '#' : '.';
+	return r;
+}
+
+// Trees and lamp posts: an object on the upper level standing on an object below (trunk / post). Destroy the
+// trunk (it turns into its wreck, e.g. a stump) and the crown or lamp head must come down.
+void testCollapseTrunk(SavedBattleGame *save, const std::string &label)
+{
+	const int X = save->getMapSizeX(), Y = save->getMapSizeY();
+	const std::vector<char> vehicle = save->getTileEngine()->vehicleTiles();
+	for (int y = 1; y < Y - 1; ++y)
+		for (int x = 1; x < X - 1; ++x)
+		{
+			Tile *top = save->getTile(Position(x, y, 1)), *base = save->getTile(Position(x, y, 0));
+			MapData *head = top->getMapData(O_OBJECT), *trunk = base->getMapData(O_OBJECT);
+			if (!head || top->getMapData(O_FLOOR) || !trunk || trunk->getArmor() >= 255 || trunk->getLoftID(11) == 0 || vehicle[base->getPosition().z * X * Y + y * X + x]) continue;
+			if (std::find(runner.trunksDone.begin(), runner.trunksDone.end(), label) != runner.trunksDone.end()) return;
+			// the crown/head pieces around it on the upper level that hang off this trunk
+			std::vector<Position> crown;
+			for (int dy = -2; dy <= 2; ++dy)
+				for (int dx = -2; dx <= 2; ++dx)
+				{
+					Tile *c = save->getTile(Position(x + dx, y + dy, 1));
+					if (c && c->getMapData(O_OBJECT) && !c->getMapData(O_FLOOR)) crown.push_back(c->getPosition());
+				}
+			std::ostringstream d;
+			d << "trunk " << partName(trunk) << " loft " << loftTop(trunk) << " at " << str(base->getPosition()) << ", head " << partName(head) << "; trunk dies into ";
+			MapData *dead = trunk->getDieMCD() ? trunk->getDataset()->getObject(trunk->getDieMCD()) : nullptr;
+			d << partName(dead) << " loft " << loftTop(dead);
+			base->destroy(O_OBJECT, save->getObjectiveType());
+			const int fell = save->getTileEngine()->collapseUnsupported();
+			int left = 0;
+			for (auto &c : crown) if (save->getTile(c)->getMapData(O_OBJECT)) ++left;
+			d << "; " << fell << " tiles fell, " << left << " of " << crown.size() << " upper-level objects within 2 tiles still up, head " << (top->getMapData(O_OBJECT) ? "still up" : "gone");
+			const bool pass = Mod::BUILDING_COLLAPSE ? !top->getMapData(O_OBJECT) : top->getMapData(O_OBJECT) != nullptr;
+			report("collapse_trunk_" + label, pass, d.str());
+			runner.trunksDone.push_back(label);
+			return;
+		}
+	report("collapse_trunk_" + label, false, "no object standing on an object on this map");
+}
+
 void runCollapseTests(SavedBattleGame *save)
 {
 	TileEngine *te = save->getTileEngine();
@@ -1247,7 +1205,11 @@ void runCollapseTests(SavedBattleGame *save)
 		report("collapse_intact_map", fell == 0 && countParts() == before, cfg.str() + "; " + std::to_string(fell) + " tiles fell on the intact map");
 	}
 
-	// 2. knock out every wall and object on the ground floor under a building: its upper floor comes down
+	// 2. a tree or lamp post loses its trunk
+	testCollapseTrunk(save, runner.collapseTerrain);
+	if (runner.collapseTerrain != "URBAN") return;
+
+	// 3. knock out every wall and object on the ground floor under a building: its upper floor comes down
 	Position top;
 	if (!findUpperFloor(save, top, Position(-100, -100, 0), 0))
 	{
@@ -1293,7 +1255,7 @@ void runCollapseTests(SavedBattleGame *save)
 		retire(save, downstairs);
 	}
 
-	// 3. a real HE blast inside another building
+	// 4. a real HE blast inside another building
 	Position top2;
 	if (!findUpperFloor(save, top2, top, Mod::BUILDING_COLLAPSE_SPAN + 5))
 	{
@@ -1781,6 +1743,7 @@ bool requested()
 		if (args[i] == "-fireCollapse")
 		{
 			runner.collapse = args[i + 1] != "0";
+			if (args[i + 1] != "0" && args[i + 1] != "1") runner.collapseTerrain = args[i + 1];
 		}
 		if (args[i] == "-fireSupport")
 		{
@@ -1847,7 +1810,7 @@ void startBattle(Game *game)
 	const bool noUfo = !runner.supportTerrain.empty() && runner.ufoType == "none";
 	bgame->setMissionType(noUfo ? runner.missionType : "STR_UFO_GROUND_ASSAULT");
 	BattlescapeGenerator bgen = BattlescapeGenerator(game);
-	bgen.setTerrain(game->getMod()->getTerrain(runner.pump || runner.collapse ? "URBAN" : !runner.supportTerrain.empty() ? runner.supportTerrain
+	bgen.setTerrain(game->getMod()->getTerrain(runner.pump ? "URBAN" : runner.collapse ? runner.collapseTerrain : !runner.supportTerrain.empty() ? runner.supportTerrain
 		: runner.spreadTerrain.empty() ? "CULTA" : runner.spreadTerrain, true));
 	if (!noUfo)
 	{

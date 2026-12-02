@@ -92,7 +92,9 @@ EOF
     run -fireShow 1 -fireTest "$U/show.jsonl"
     run -firePump 1 -fireSeed 2 -fireTest "$U/pump.jsonl"   # seed 2: URBAN map with the gas station block
     run -fireCollapse 1 -fireSeed 2 -fireTest "$U/collapse.jsonl"
-    outs=("$U/firetest.jsonl" "$U/show.jsonl" "$U/pump.jsonl" "$U/collapse.jsonl")
+    run -fireCollapse FOREST -fireSeed 2 -fireTest "$U/collapse_forest.jsonl"
+    run -fireCollapse JUNGLE -fireSeed 2 -fireTest "$U/collapse_jungle.jsonl"
+    outs=("$U/firetest.jsonl" "$U/show.jsonl" "$U/pump.jsonl" "$U/collapse.jsonl" "$U/collapse_forest.jsonl" "$U/collapse_jungle.jsonl")
   fi
 
   echo "=== $mode"
