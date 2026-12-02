@@ -5181,25 +5181,30 @@ Tile *TileEngine::applyGravity(Tile *t)
 /**
  * Building collapse (buildingCollapse). The support rule:
  *  - everything on level 0 stands on the ground;
- *  - a tile higher up is held directly when a wall or object of a held tile one level down sits under it
- *    (its own column, or the west wall of the tile to the east / north wall of the tile to the south, which lie
- *    on its edges); an object also rests on a held object diagonally below it (jungle tree crowns);
- *  - a tile holds itself if it has an indestructible part (armour 255), is part of a UFO or craft, or was
- *    already hanging when the battle started (whatever the map designer built stays up until it is hit);
- *  - from a held tile, floors and objects carry sideways up to buildingCollapseSpan tiles (tree crowns also
- *    across corners); a wall without a floor under it is held by the tile on the other side of it.
- * Scanning intact maps (FireTest -fireSupport) found no hanging tiles at span 8 on any stock map.
+ *  - a tile higher up is held directly when a TALL wall or object (one that reaches the top of its tile) of a
+ *    held tile one level down sits under it: its own column, or the west wall of the tile to the east / north
+ *    wall of the tile to the south, which lie on its edges. Stumps, broken lamp posts, bushes and rubble hold
+ *    nothing. An object also rests on a tall held object diagonally below it (jungle tree crowns leave a gap
+ *    right above the trunk top);
+ *  - a tile holds itself if it is `exempt` (UFO or craft parts, whatever already hung when the battle started)
+ *    or has an indestructible part (armour 255);
+ *  - from a held tile, floors carry floors sideways up to buildingCollapseSpan tiles, like a ceiling over a
+ *    room; crowns and lamp heads (objects without a floor) only hang off each other, also across corners, up
+ *    to buildingCollapseCrownSpan tiles; a wall without a floor under it is held by the tile on the other side.
  */
-std::vector<char> TileEngine::supportMap(int span) const
+std::vector<char> TileEngine::supportMap(int span, const std::vector<char> &exempt) const
 {
 	const int X = _save->getMapSizeX(), Y = _save->getMapSizeY(), Z = _save->getMapSizeZ();
+	const int crownSpan = std::min(span, Mod::BUILDING_COLLAPSE_CROWN_SPAN);
 	std::vector<char> sup(X * Y * Z, 0);
 	auto idx = [&](int x, int y, int z) { return (z * Y + y) * X + x; };
 	auto tile = [&](int x, int y, int z) -> Tile* { return (x < 0 || y < 0 || x >= X || y >= Y) ? nullptr : _save->getTile(Position(x, y, z)); };
 	auto hasParts = [](Tile *t) { return t && (t->getMapData(O_FLOOR) || t->getMapData(O_WESTWALL) || t->getMapData(O_NORTHWALL) || t->getMapData(O_OBJECT)); };
+	auto tall = [](MapData *m) { return m && m->getLoftID(11) != 0; };
+	auto crown = [](Tile *t) { return t->getMapData(O_OBJECT) && !t->getMapData(O_FLOOR); };
 	auto holdsItself = [&](Tile *t, int i)
 	{
-		if (i < (int)_collapseExempt.size() && _collapseExempt[i]) return true;
+		if (i < (int)exempt.size() && exempt[i]) return true;
 		for (int p = O_FLOOR; p < O_MAX; ++p)
 		{
 			MapData *m = t->getMapData((TilePart)p);
@@ -5222,18 +5227,18 @@ std::vector<char> TileEngine::supportMap(int span) const
 				if (!hasParts(t)) continue;
 				bool direct = holdsItself(t, idx(x, y, z));
 				Tile *b = tile(x, y, z - 1);
-				if (!direct && b && sup[idx(x, y, z - 1)] && (b->getMapData(O_OBJECT) || b->getMapData(O_WESTWALL) || b->getMapData(O_NORTHWALL))) direct = true;
+				if (!direct && b && sup[idx(x, y, z - 1)] && (tall(b->getMapData(O_OBJECT)) || tall(b->getMapData(O_WESTWALL)) || tall(b->getMapData(O_NORTHWALL)))) direct = true;
 				Tile *e = tile(x + 1, y, z - 1);
-				if (!direct && e && sup[idx(x + 1, y, z - 1)] && e->getMapData(O_WESTWALL)) direct = true;
+				if (!direct && e && sup[idx(x + 1, y, z - 1)] && tall(e->getMapData(O_WESTWALL))) direct = true;
 				Tile *s = tile(x, y + 1, z - 1);
-				if (!direct && s && sup[idx(x, y + 1, z - 1)] && s->getMapData(O_NORTHWALL)) direct = true;
+				if (!direct && s && sup[idx(x, y + 1, z - 1)] && tall(s->getMapData(O_NORTHWALL))) direct = true;
 				if (!direct && t->getMapData(O_OBJECT))
 				{
 					for (int dy = -1; dy <= 1 && !direct; ++dy)
 						for (int dx = -1; dx <= 1 && !direct; ++dx)
 						{
 							Tile *n = tile(x + dx, y + dy, z - 1);
-							if (n && n->getMapData(O_OBJECT) && sup[idx(x + dx, y + dy, z - 1)]) direct = true;
+							if (n && tall(n->getMapData(O_OBJECT)) && sup[idx(x + dx, y + dy, z - 1)]) direct = true;
 						}
 				}
 				if (direct)
@@ -5246,17 +5251,27 @@ std::vector<char> TileEngine::supportMap(int span) const
 		for (size_t q = 0; q < queue.size(); ++q)
 		{
 			const int c = queue[q];
-			if (dist[c] >= span) continue;
 			const int cx = c % X, cy = c / X;
-			const bool fromObject = tile(cx, cy, z)->getMapData(O_OBJECT) != nullptr;
+			const bool fromCrown = crown(tile(cx, cy, z));
 			static const int d8[8][2] = { {1,0}, {-1,0}, {0,1}, {0,-1}, {1,1}, {1,-1}, {-1,1}, {-1,-1} };
 			for (auto &d : d8)
 			{
 				Tile *n = tile(cx + d[0], cy + d[1], z);
-				if (!n || !(n->getMapData(O_FLOOR) || n->getMapData(O_OBJECT))) continue;
-				if (d[0] && d[1] && !(fromObject && n->getMapData(O_OBJECT))) continue; // only tree crowns hold across corners
+				if (!n) continue;
+				int limit;
+				if (n->getMapData(O_FLOOR))
+				{
+					if (fromCrown || (d[0] && d[1])) continue; // floors carry floors, straight across
+					limit = span;
+				}
+				else if (n->getMapData(O_OBJECT))
+				{
+					if (!fromCrown) continue; // crowns and lamp heads hang only off each other
+					limit = crownSpan;
+				}
+				else continue;
 				const int ni = (cy + d[1]) * X + cx + d[0];
-				if (dist[ni] <= dist[c] + 1) continue;
+				if (dist[c] + 1 > limit || dist[ni] <= dist[c] + 1) continue;
 				dist[ni] = dist[c] + 1;
 				queue.push_back(ni);
 			}
@@ -5283,13 +5298,11 @@ std::vector<char> TileEngine::supportMap(int span) const
 }
 
 /**
- * Remembers which tiles hold themselves up for the collapse rule: UFO and craft parts (the small scout hovers
- * over the grass on one centre column), and anything the map already left hanging at this point.
+ * Marks the tiles that have a part of a UFO or craft: they hold themselves up (the small scout hovers over the
+ * grass on one centre column).
  */
-void TileEngine::initCollapse()
+std::vector<char> TileEngine::vehicleTiles() const
 {
-	_collapseExempt.clear();
-	if (!Mod::BUILDING_COLLAPSE) return;
 	std::set<std::string> vehicleSets;
 	const Mod *mod = _save->getMod();
 	for (auto &type : mod->getUfosList())
@@ -5303,20 +5316,31 @@ void TileEngine::initCollapse()
 		if (rt) for (auto *ds : *rt->getMapDataSets()) vehicleSets.insert(ds->getName());
 	}
 	const int size = _save->getMapSizeXYZ();
-	std::vector<char> exempt(size, 0);
+	std::vector<char> vehicle(size, 0);
 	for (int i = 0; i < size; ++i)
 	{
 		Tile *t = _save->getTile(i);
 		for (int p = O_FLOOR; p < O_MAX; ++p)
 		{
 			MapData *m = t->getMapData((TilePart)p);
-			if (m && vehicleSets.count(m->getDataset()->getName())) exempt[i] = 1;
+			if (m && vehicleSets.count(m->getDataset()->getName())) vehicle[i] = 1;
 		}
 	}
-	_collapseExempt = exempt;
-	std::vector<char> sup = supportMap(Mod::BUILDING_COLLAPSE_SPAN);
+	return vehicle;
+}
+
+/**
+ * Remembers which tiles hold themselves up for the collapse rule: UFO and craft parts, and anything the map
+ * already leaves hanging at this point (it stays up until it is hit itself).
+ */
+void TileEngine::initCollapse()
+{
+	_collapseExempt.clear();
+	if (!Mod::BUILDING_COLLAPSE) return;
+	std::vector<char> exempt = vehicleTiles();
+	std::vector<char> sup = supportMap(Mod::BUILDING_COLLAPSE_SPAN, exempt);
 	int hanging = 0;
-	for (int i = 0; i < size; ++i)
+	for (size_t i = 0; i < exempt.size(); ++i)
 	{
 		if (!sup[i])
 		{
@@ -5341,7 +5365,7 @@ int TileEngine::collapseUnsupported(BattleActionAttack attack)
 {
 	if (!Mod::BUILDING_COLLAPSE || _save->isPreview()) return 0;
 	if (_collapseExempt.empty()) initCollapse();
-	std::vector<char> sup = supportMap(Mod::BUILDING_COLLAPSE_SPAN);
+	std::vector<char> sup = supportMap(Mod::BUILDING_COLLAPSE_SPAN, _collapseExempt);
 	const int size = _save->getMapSizeXYZ();
 	std::vector<Tile*> fallen;
 	for (int i = 0; i < size; ++i)
