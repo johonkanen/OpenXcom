@@ -50,6 +50,7 @@ private:
 	std::vector<int> _ambienceRandom;
 	int _minAmbienceRandomDelay, _maxAmbienceRandomDelay;
 	int _lastCraftSkinIndex;
+	int _walkOffset, _doorSound, _slidingDoorSound;
 public:
 	RuleTerrain(const std::string &name);
 	~RuleTerrain();
@@ -91,6 +92,12 @@ public:
 	/// Gets the list of music to pick from.
 	const std::vector<std::string> &getMusic() const;
 	double getAmbientVolume() const;
+	/// Gets the footstep sounds of this terrain's tiles (BATTLE.CAT, like the walkOffset constant), -1 if not set.
+	int getWalkOffset() const { return _walkOffset; }
+	/// Gets the swinging door sound of this terrain's tiles, -1 if not set.
+	int getDoorSound() const { return _doorSound; }
+	/// Gets the sliding door sound of this terrain's tiles, -1 if not set.
+	int getSlidingDoorSound() const { return _slidingDoorSound; }
 };
 
 }

@@ -30,6 +30,7 @@ class SavedBattleGame;
 class BattleUnit;
 class BattleItem;
 class Tile;
+class MapDataSet;
 class RuleSkill;
 struct BattleAction;
 template<typename Tag, typename DataType> struct AreaSubset;
@@ -79,6 +80,7 @@ public:
 private:
 	/// Tiles that hold themselves up for the collapse rule: hanging already when the battle started, or UFO/craft parts.
 	std::vector<char> _collapseExempt;
+	const MapDataSet *_lastDoorSet = nullptr; // tile set of the door unitOpensDoor last opened
 	/**
 	 * Helper class storing cached visibility blockage data.
 	 */
@@ -245,6 +247,8 @@ public:
 	Tile *applyGravity(Tile *t);
 	/// Remembers which parts of the intact map hold themselves up (call when a battle starts or loads).
 	void initCollapse();
+	/// Sound of the door unitOpensDoor just opened (0 swinging, 1 sliding): the tile set's own or the global one.
+	int doorSound(int door) const;
 	/// Marks which tiles are held up under the collapse rule; `exempt` tiles hold themselves.
 	std::vector<char> supportMap(int span, const std::vector<char> &exempt) const;
 	/// Marks the tiles that have a part of a UFO or craft (these hold themselves up).

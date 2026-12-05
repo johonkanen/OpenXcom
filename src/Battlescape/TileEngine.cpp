@@ -4191,7 +4191,9 @@ int TileEngine::unitOpensDoor(BattleUnit *unit, bool rClick, int dir)
 				tile = _save->getTile(unit->getPosition() + Position(x,y,z) + pair.first);
 				if (tile)
 				{
+					const MapData *doorData = tile->getMapData(pair.second);
 					door = tile->openDoor(pair.second, unit, _save->getBattleGame()->getReservedAction(), rClick);
+					if (door == 0 || door == 1) _lastDoorSet = doorData ? doorData->getDataset() : nullptr;
 					if (door != -1)
 					{
 						part = pair.second;
@@ -4297,6 +4299,12 @@ std::pair<int, Position> TileEngine::checkAdjacentDoors(Position pos, TilePart p
  * Closes ufo doors.
  * @return Whether doors are closed.
  */
+int TileEngine::doorSound(int door) const
+{
+	int own = !_lastDoorSet ? -1 : door == 0 ? _lastDoorSet->getDoorSound() : _lastDoorSet->getSlidingDoorSound();
+	return own >= 0 ? own : door == 0 ? Mod::DOOR_OPEN : Mod::SLIDING_DOOR_OPEN;
+}
+
 int TileEngine::closeUfoDoors()
 {
 	int doorsclosed = 0;
