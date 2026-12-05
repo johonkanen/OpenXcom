@@ -32,6 +32,8 @@
 #include "../Engine/Logger.h"
 #include "../Mod/Armor.h"
 #include "../Mod/Mod.h"
+#include "../Mod/MapData.h"
+#include "../Mod/MapDataSet.h"
 #include "UnitFallBState.h"
 
 namespace OpenXcom
@@ -352,11 +354,11 @@ void UnitWalkBState::think()
 				}
 				if (door == 0)
 				{
-					_parent->getMod()->getSoundByDepth(_parent->getDepth(), Mod::DOOR_OPEN)->play(-1, _parent->getMap()->getSoundAngle(_unit->getPosition())); // normal door
+					_parent->getMod()->getSoundByDepth(_parent->getDepth(), _terrain->doorSound(0))->play(-1, _parent->getMap()->getSoundAngle(_unit->getPosition())); // normal door
 				}
 				if (door == 1)
 				{
-					_parent->getMod()->getSoundByDepth(_parent->getDepth(), Mod::SLIDING_DOOR_OPEN)->play(-1, _parent->getMap()->getSoundAngle(_unit->getPosition())); // ufo door
+					_parent->getMod()->getSoundByDepth(_parent->getDepth(), _terrain->doorSound(1))->play(-1, _parent->getMap()->getSoundAngle(_unit->getPosition())); // ufo door
 					return; // don't start walking yet, wait for the ufo door to open
 				}
 			}
@@ -545,19 +547,22 @@ void UnitWalkBState::playMovementSound()
 	Tile *tile = _unit->getTile();
 	int sound = -1;
 	int unitSound = _unit->getMoveSound();
-	int tileSoundOffset = tile->getFootstepSound(_parent->getSave()->getBelowTile(tile));
+	const MapData *stepOn = nullptr;
+	int tileSoundOffset = tile->getFootstepSound(_parent->getSave()->getBelowTile(tile), &stepOn);
+	// a terrain can bring its own footstep sounds (walkOffset on the terrain rule)
+	const int walkOffset = stepOn && stepOn->getDataset() && stepOn->getDataset()->getWalkOffset() >= 0 ? stepOn->getDataset()->getWalkOffset() : Mod::WALK_OFFSET;
 	int tileSound = Mod::NO_SOUND;
 	if (tileSoundOffset > -1)
 	{
 		// play footstep sound 1
 		if (_unit->getWalkingPhase() == 3)
 		{
-			tileSound = Mod::WALK_OFFSET + (tileSoundOffset*2);
+			tileSound = walkOffset + (tileSoundOffset*2);
 		}
 		// play footstep sound 2
 		if (_unit->getWalkingPhase() == 7)
 		{
-			tileSound = Mod::WALK_OFFSET + (tileSoundOffset*2) + 1;
+			tileSound = walkOffset + (tileSoundOffset*2) + 1;
 		}
 	}
 	if (unitSound != Mod::NO_SOUND)
@@ -590,7 +595,7 @@ void UnitWalkBState::playMovementSound()
 	sound = ModScript::scriptFunc1<ModScript::SelectMoveSoundUnit>(
 		_unit->getArmor(),
 		sound,
-		_unit, _unit->getWalkingPhase(), unitSound, tileSound, Mod::WALK_OFFSET, tileSoundOffset, Mod::FLYING_SOUND, _action.getMoveType()
+		_unit, _unit->getWalkingPhase(), unitSound, tileSound, walkOffset, tileSoundOffset, Mod::FLYING_SOUND, _action.getMoveType()
 	);
 	if (sound >= 0)
 	{
