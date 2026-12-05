@@ -99,6 +99,7 @@ struct Runner
 	bool collapse = false;     // -fireCollapse 1|<terrain>: building collapse tests (1 = URBAN)
 	std::string collapseTerrain = "URBAN";
 	std::vector<std::string> trunksDone;
+	bool breach = false;       // -fireBreach 1: UFO interior walls vs high explosive and heavy lasers (on -fireUfo, default abductor)
 	std::string makeSave;      // -fireMakeSave <file>: write a new-game save with terror sites next to the base, then quit
 	std::string lookTerrain;   // -fireLook <terrain>: screenshots of a generated map (mission from -fireMission with -fireUfo none)
 	int shade = 0;             // -fireShade <0-15>: world shade for the battle (0 day, 15 darkest night)
@@ -1198,6 +1199,71 @@ void testCollapseTrunk(SavedBattleGame *save, const std::string &label)
 	report("collapse_trunk_" + label, false, "no object standing on an object on this map");
 }
 
+/// UFO_Interior_Breach: a high explosive pack opens interior walls and doors but not the hull; heavy lasers
+/// damage terrain like heavy plasma. With the stock rules the pack leaves both standing.
+void runBreachTests(SavedBattleGame *save)
+{
+	const Mod *mod = save->getMod();
+	TileEngine *te = save->getTileEngine();
+	const RuleItem *bomb = mod->getItem("STR_HIGH_EXPLOSIVE", true);
+	const bool modded = bomb->getDamageType()->ToTile > 0.55f;
+	struct Wall { Tile *tile; TilePart part; int armour; };
+	auto walls = [&](std::initializer_list<const char*> sets, int minArmour)
+	{
+		std::vector<Wall> out;
+		for (int i = 0; i < save->getMapSizeXYZ(); ++i)
+			for (TilePart part : { O_WESTWALL, O_NORTHWALL })
+			{
+				MapData *m = save->getTile(i)->getMapData(part);
+				if (!m || m->getArmor() < minArmour) continue;
+				for (const char *set : sets)
+					if (m->getDataset()->getName() == set) out.push_back({ save->getTile(i), part, m->getArmor() });
+			}
+		return out;
+	};
+	auto blowUp = [&](const std::string &name, const Wall &w, bool wantGone, const std::string &what)
+	{
+		MapData *before = w.tile->getMapData(w.part);
+		const std::string id = partName(before);
+		te->explode(BattleActionAttack{ }, w.tile->getPosition().toVoxel() + Position(8, 8, 2), bomb->getPower(), bomb->getDamageType(), bomb->getExplosionRadius(BattleActionAttack{ }));
+		const bool gone = w.tile->getMapData(w.part) != before;
+		std::ostringstream d;
+		d << "high explosive power " << bomb->getPower() << " x ToTile " << bomb->getDamageType()->ToTile << " = " << int(bomb->getPower() * bomb->getDamageType()->ToTile)
+		  << " on " << what << " " << id << " (armour " << w.armour << ") at " << str(w.tile->getPosition()) << ": " << (gone ? "destroyed" : "still standing");
+		report(name, gone == wantGone, d.str());
+	};
+
+	auto interior = walls({ "U_WALL02", "U_OPER2" }, 80);
+	auto hull = walls({ "U_EXT02" }, 100);
+	if (interior.empty() || hull.empty())
+	{
+		report("breach_he_interior", false, "no interior wall of armour 80+ or hull wall on this map (" + runner.ufoType + ")");
+		return;
+	}
+	blowUp("breach_he_interior", interior.front(), modded, "interior wall");
+	blowUp("breach_he_hull", hull.back(), false, "hull wall");
+
+	// heavy laser vs heavy plasma against an armour 80 wall
+	const RuleItem *laser = mod->getItem("STR_HEAVY_LASER", true), *plasma = mod->getItem("STR_HEAVY_PLASMA_CLIP", true);
+	auto odds = [](const RuleItem *item)
+	{
+		const RuleDamageType *t = item->getDamageType();
+		int hits = 0, best = 0;
+		for (int i = 0; i < 20000; ++i)
+		{
+			int dmg = t->getTileFinalDamage(t->getRandomDamageForTile(item->getPower(), t->getRandomDamage(item->getPower())));
+			best = std::max(best, dmg);
+			if (dmg >= 80) ++hits;
+		}
+		return std::make_pair(hits / 200.0, best);
+	};
+	auto l = odds(laser), pl = odds(plasma);
+	std::ostringstream d;
+	d << "chance a shot breaks an armour 80 wall: heavy laser (power " << laser->getPower() << ", ToTile " << laser->getDamageType()->ToTile << ", max " << l.second << ") "
+	  << l.first << "%, heavy plasma (power " << plasma->getPower() << ", ToTile " << plasma->getDamageType()->ToTile << ", max " << pl.second << ") " << pl.first << "%";
+	report("breach_heavy_laser", modded ? std::abs(l.first - pl.first) < 3 : l.first < pl.first, d.str());
+}
+
 void runCollapseTests(SavedBattleGame *save)
 {
 	TileEngine *te = save->getTileEngine();
@@ -1753,6 +1819,11 @@ bool requested()
 			runner.collapse = args[i + 1] != "0";
 			if (args[i + 1] != "0" && args[i + 1] != "1") runner.collapseTerrain = args[i + 1];
 		}
+		if (args[i] == "-fireBreach")
+		{
+			runner.breach = args[i + 1] != "0";
+			if (runner.ufoType == "STR_SMALL_SCOUT") runner.ufoType = "STR_ABDUCTOR";
+		}
 		if (args[i] == "-fireMakeSave")
 		{
 			runner.makeSave = args[i + 1];
@@ -1981,6 +2052,12 @@ void think(BattlescapeState *bs)
 			report("look_" + runner.lookTerrain, true, "skyranger tiles " + std::to_string(craftTiles) + ", soldiers " + std::to_string(soldiers)
 				+ ", civilians " + std::to_string(civilians) + ", aliens " + std::to_string(aliens) + ", map " + std::to_string(X) + "x" + std::to_string(Y) + "x" + std::to_string(save->getMapSizeZ()) + ", shade " + std::to_string(runner.shade));
 			runner.phase = Phase::Look;
+			break;
+		}
+		if (runner.breach)
+		{
+			runBreachTests(save);
+			finish(bs);
 			break;
 		}
 		if (runner.collapse)
