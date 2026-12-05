@@ -41,6 +41,7 @@ private:
 	std::vector<MapData*> _objects;
 	SurfaceSet *_surfaceSet;
 	bool _loaded;
+	int _walkOffset = -1, _doorSound = -1, _slidingDoorSound = -1; // -1: the global constants
 	static MapData *_blankTile;
 	static MapData *_scorchedTile;
 public:
@@ -62,6 +63,14 @@ public:
 	void loadData(MCDPatch *patch, bool validate = true);
 	///	Unloads to free memory.
 	void unloadData();
+	/// Sets the terrain sounds (from the terrains using this set; -1 = the global constant).
+	void setSounds(int walkOffset, int doorSound, int slidingDoorSound) { _walkOffset = walkOffset; _doorSound = doorSound; _slidingDoorSound = slidingDoorSound; }
+	/// Gets the first footstep sound (BATTLE.CAT) of this set's tiles, or -1 for the walkOffset constant.
+	int getWalkOffset() const { return _walkOffset; }
+	/// Gets the sound of this set's swinging doors, or -1 for the doorSound constant.
+	int getDoorSound() const { return _doorSound; }
+	/// Gets the sound of this set's sliding doors opening, or -1 for the slidingDoorSound constant.
+	int getSlidingDoorSound() const { return _slidingDoorSound; }
 	/// Gets a blank floor tile.
 	static MapData *getBlankFloorTile();
 	/// Gets a scorched earth tile.
