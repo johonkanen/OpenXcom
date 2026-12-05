@@ -80,7 +80,7 @@ namespace
 
 const uint64_t SEED = 20261129;
 
-enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, PumpWait, Done };
+enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, PumpWait, Look, Done };
 
 struct Runner
 {
@@ -96,6 +96,10 @@ struct Runner
 	bool collapse = false;     // -fireCollapse 1|<terrain>: building collapse tests (1 = URBAN)
 	std::string collapseTerrain = "URBAN";
 	std::vector<std::string> trunksDone;
+	std::string lookTerrain;   // -fireLook <terrain>: screenshots of a generated map (mission from -fireMission with -fireUfo none)
+	int shade = 0;             // -fireShade <0-15>: world shade for the battle (0 day, 15 darkest night)
+	int lookFrame = 0;
+	std::vector<Position> lookSpots;
 	int pumpsLast = 0;
 	std::string pumpGone;
 	// gas pump test state
@@ -1745,6 +1749,14 @@ bool requested()
 			runner.collapse = args[i + 1] != "0";
 			if (args[i + 1] != "0" && args[i + 1] != "1") runner.collapseTerrain = args[i + 1];
 		}
+		if (args[i] == "-fireLook")
+		{
+			runner.lookTerrain = args[i + 1];
+		}
+		if (args[i] == "-fireShade")
+		{
+			runner.shade = std::stoi(args[i + 1]);
+		}
 		if (args[i] == "-fireSupport")
 		{
 			runner.supportTerrain = args[i + 1];
@@ -1807,14 +1819,14 @@ void startBattle(Game *game)
 
 	SavedBattleGame *bgame = new SavedBattleGame(game->getMod(), game->getLanguage());
 	save->setBattleGame(bgame);
-	const bool noUfo = !runner.supportTerrain.empty() && runner.ufoType == "none";
+	const bool noUfo = runner.ufoType == "none";
 	bgame->setMissionType(noUfo ? runner.missionType : "STR_UFO_GROUND_ASSAULT");
 	BattlescapeGenerator bgen = BattlescapeGenerator(game);
-	bgen.setTerrain(game->getMod()->getTerrain(runner.pump ? "URBAN" : runner.collapse ? runner.collapseTerrain : !runner.supportTerrain.empty() ? runner.supportTerrain
+	bgen.setTerrain(game->getMod()->getTerrain(runner.pump ? "URBAN" : !runner.lookTerrain.empty() ? runner.lookTerrain : runner.collapse ? runner.collapseTerrain : !runner.supportTerrain.empty() ? runner.supportTerrain
 		: runner.spreadTerrain.empty() ? "CULTA" : runner.spreadTerrain, true));
 	if (!noUfo)
 	{
-		Ufo *ufo = new Ufo(mod->getUfo(runner.supportTerrain.empty() ? "STR_SMALL_SCOUT" : runner.ufoType, true), 1);
+		Ufo *ufo = new Ufo(mod->getUfo(runner.ufoType, true), 1);
 		ufo->setId(1);
 		ufo->setStatus(Ufo::LANDED);
 		craft->setDestination(ufo);
@@ -1823,7 +1835,7 @@ void startBattle(Game *game)
 	}
 	craft->setSpeed(0);
 	bgen.setCraft(craft);
-	bgen.setWorldShade(0);
+	bgen.setWorldShade(runner.shade);
 	bgen.setAlienRace("STR_SECTOID");
 	bgen.setAlienItemlevel(0);
 	bgame->setDepth(0);
@@ -1861,6 +1873,17 @@ void think(BattlescapeState *bs)
 		{
 			if (startPump(bs)) runner.phase = Phase::PumpWait;
 			else finish(bs);
+			break;
+		}
+		if (!runner.lookTerrain.empty())
+		{
+			const int X = save->getMapSizeX(), Y = save->getMapSizeY();
+			runner.lookSpots = { Position(X / 2, Y / 2, 0), Position(X / 4, Y / 4, 0), Position(3 * X / 4, Y / 4, 0), Position(X / 4, 3 * Y / 4, 0), Position(3 * X / 4, 3 * Y / 4, 0) };
+			for (int i = 0; i < save->getMapSizeXYZ(); ++i)
+				for (TilePart part : { O_WESTWALL, O_NORTHWALL, O_FLOOR })
+					save->getTile(i)->setDiscovered(true, part);
+			report("look_" + runner.lookTerrain, true, "map " + std::to_string(X) + "x" + std::to_string(Y) + "x" + std::to_string(save->getMapSizeZ()) + ", shade " + std::to_string(runner.shade));
+			runner.phase = Phase::Look;
 			break;
 		}
 		if (runner.collapse)
@@ -2014,6 +2037,26 @@ void think(BattlescapeState *bs)
 			runner.phase = Phase::WalkStart;
 		}
 		break;
+	case Phase::Look:
+	{
+		const int spot = runner.lookFrame / 20, step = runner.lookFrame % 20;
+		++runner.lookFrame;
+		if (spot >= (int)runner.lookSpots.size())
+		{
+			finish(bs);
+			break;
+		}
+		if (step == 0)
+		{
+			bs->getMap()->getCamera()->setViewLevel(0);
+			bs->getMap()->getCamera()->centerOnPosition(runner.lookSpots[spot]);
+		}
+		else if (step == 15)
+		{
+			shot(bs, "look_" + runner.lookTerrain + "_s" + std::to_string(runner.shade) + "_" + std::to_string(spot));
+		}
+		break;
+	}
 	case Phase::PumpWait:
 		if (checkPump(bs)) finish(bs);
 		break;

@@ -47,7 +47,8 @@ status=0
 for mode in $MODES; do
   U=$T/user-$mode
   rm -rf "$U" && mkdir -p "$U/mods"
-  cp -r "$ROOT"/openxcom-mods/*/ "$U/mods/"
+  for m in "$ROOT"/openxcom-mods/*/; do [ -f "$m/metadata.yml" ] && cp -r "$m" "$U/mods/"; done
+  tftd=$([ -d "$ROOT/openxcom-mods/TFTD_Terror_Sites/MAPS" ] && echo true || echo false)   # maps imported from your TFTD
   overhaul=$([ "$mode" = stock ] && echo false || echo true)
   cat > "$U/options.cfg" <<EOF
 mods:
@@ -61,6 +62,8 @@ mods:
     id: Fire_Overhaul
   - active: $overhaul
     id: Building_Collapse
+  - active: $tftd
+    id: TFTD_Terror_Sites
 options:
   playIntro: false
   skipNextTurnScreen: true
