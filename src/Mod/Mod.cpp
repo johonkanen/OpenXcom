@@ -18,6 +18,8 @@
  */
 #include "Mod.h"
 #include "ModScript.h"
+#include <array>
+#include <set>
 #include <algorithm>
 #include <functional>
 #include <sstream>
@@ -2375,6 +2377,32 @@ void Mod::loadAll()
 	afterLoadHelper("arcScripts", this, _arcScripts, &RuleArcScript::afterLoad);
 	afterLoadHelper("soldierTransformation", this, _soldierTransformation, &RuleSoldierTransformation::afterLoad);
 	afterLoadHelper("ufopaediaArticles", this, _ufopaediaArticles, &ArticleDefinition::afterLoad);
+
+	// terrain sounds (walkOffset, doorSound, slidingDoorSound on a terrain) go to the terrain's tile sets, but only to
+	// sets every terrain using them agrees on: a shared set such as BLANKS keeps the global sounds
+	{
+		std::map<MapDataSet*, std::array<int, 3>> setSounds;
+		std::set<MapDataSet*> disputed;
+		auto visit = [&](RuleTerrain *terrain)
+		{
+			if (!terrain) return;
+			std::array<int, 3> sounds = { terrain->getWalkOffset(), terrain->getDoorSound(), terrain->getSlidingDoorSound() };
+			for (auto *set : *terrain->getMapDataSets())
+			{
+				auto it = setSounds.find(set);
+				if (it == setSounds.end()) setSounds[set] = sounds;
+				else if (it->second != sounds) disputed.insert(set);
+			}
+		};
+		for (auto &pair : _terrains) visit(pair.second);
+		for (auto &pair : _crafts) visit(pair.second->getBattlescapeTerrainData());
+		for (auto &pair : _ufos) visit(pair.second->getBattlescapeTerrainData());
+		for (auto &pair : setSounds)
+		{
+			if (disputed.count(pair.first) || pair.second == std::array<int, 3>{ -1, -1, -1 }) continue;
+			pair.first->setSounds(pair.second[0], pair.second[1], pair.second[2]);
+		}
+	}
 
 	for (auto& a : _armors)
 	{

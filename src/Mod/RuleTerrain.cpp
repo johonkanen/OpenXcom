@@ -32,7 +32,7 @@ namespace OpenXcom
  */
 RuleTerrain::RuleTerrain(const std::string &name) : _name(name), _mapScript("DEFAULT"), _minDepth(0), _maxDepth(0),
 	_ambience(-1), _ambientVolume(0.5), _minAmbienceRandomDelay(20), _maxAmbienceRandomDelay(60),
-	_lastCraftSkinIndex(0)
+	_lastCraftSkinIndex(0), _walkOffset(-1), _doorSound(-1), _slidingDoorSound(-1)
 {
 	_civilianTypes.push_back("MALE_CIVILIAN");
 	_civilianTypes.push_back("FEMALE_CIVILIAN");
@@ -94,6 +94,9 @@ void RuleTerrain::load(const YAML::YamlNodeReader& node, Mod *mod)
 		reader["depth"][1].tryReadVal(_maxDepth);
 	}
 	mod->loadSoundOffset(_name, _ambience, reader["ambience"], "BATTLE.CAT");
+	mod->loadSoundOffset(_name, _walkOffset, reader["walkOffset"], "BATTLE.CAT");
+	mod->loadSoundOffset(_name, _doorSound, reader["doorSound"], "BATTLE.CAT");
+	mod->loadSoundOffset(_name, _slidingDoorSound, reader["slidingDoorSound"], "BATTLE.CAT");
 	reader.tryRead("ambientVolume", _ambientVolume);
 	mod->loadSoundOffset(_name, _ambienceRandom, reader["ambienceRandom"], "BATTLE.CAT");
 	if (reader["ambienceRandomDelay"])

@@ -337,18 +337,19 @@ bool Tile::hasNoFloor(const SavedBattleGame *savedBattleGame) const
  * @param tileBelow
  * @return sound ID
  */
-int Tile::getFootstepSound(Tile *tileBelow) const
+int Tile::getFootstepSound(Tile *tileBelow, const MapData **from) const
 {
-	int sound = -1;
+	const MapData *src = nullptr;
 
 	if (_objects[O_FLOOR])
-		sound = _objects[O_FLOOR]->getFootstepSound();
+		src = _objects[O_FLOOR];
 	if (_objects[O_OBJECT] && _objects[O_OBJECT]->getBigWall() <= 1 && _objects[O_OBJECT]->getFootstepSound() > -1)
-		sound = _objects[O_OBJECT]->getFootstepSound();
+		src = _objects[O_OBJECT];
 	if (!_objects[O_FLOOR] && !_objects[O_OBJECT] && tileBelow != 0 && tileBelow->getTerrainLevel() == -24 && tileBelow->getMapData(O_OBJECT))
-		sound = tileBelow->getMapData(O_OBJECT)->getFootstepSound();
+		src = tileBelow->getMapData(O_OBJECT);
 
-	return sound;
+	if (from) *from = src;
+	return src ? src->getFootstepSound() : -1;
 }
 
 
