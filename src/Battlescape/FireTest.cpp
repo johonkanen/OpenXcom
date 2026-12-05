@@ -1261,7 +1261,8 @@ void runBreachTests(SavedBattleGame *save)
 	std::ostringstream d;
 	d << "chance a shot breaks an armour 80 wall: heavy laser (power " << laser->getPower() << ", ToTile " << laser->getDamageType()->ToTile << ", max " << l.second << ") "
 	  << l.first << "%, heavy plasma (power " << plasma->getPower() << ", ToTile " << plasma->getDamageType()->ToTile << ", max " << pl.second << ") " << pl.first << "%";
-	report("breach_heavy_laser", modded ? std::abs(l.first - pl.first) < 3 : l.first < pl.first, d.str());
+	d << "; hull (100) breakable by plasma: " << (pl.second >= 100 ? "yes" : "no");
+	report("breach_heavy_weapons", modded ? l.first >= 10 && pl.first >= 2 * l.first && pl.second < 100 : l.first < pl.first, d.str());
 }
 
 void runCollapseTests(SavedBattleGame *save)
