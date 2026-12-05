@@ -64,6 +64,8 @@ mods:
     id: Building_Collapse
   - active: $tftd
     id: TFTD_Terror_Sites
+  - active: $overhaul
+    id: UFO_Interior_Breach
 options:
   playIntro: false
   skipNextTurnScreen: true
@@ -97,7 +99,8 @@ EOF
     run -fireCollapse 1 -fireSeed 2 -fireTest "$U/collapse.jsonl"
     run -fireCollapse FOREST -fireSeed 2 -fireTest "$U/collapse_forest.jsonl"
     run -fireCollapse JUNGLE -fireSeed 2 -fireTest "$U/collapse_jungle.jsonl"
-    outs=("$U/firetest.jsonl" "$U/show.jsonl" "$U/pump.jsonl" "$U/collapse.jsonl" "$U/collapse_forest.jsonl" "$U/collapse_jungle.jsonl")
+    run -fireBreach 1 -fireTest "$U/breach.jsonl"
+    outs=("$U/firetest.jsonl" "$U/show.jsonl" "$U/pump.jsonl" "$U/collapse.jsonl" "$U/collapse_forest.jsonl" "$U/collapse_jungle.jsonl" "$U/breach.jsonl")
   fi
 
   echo "=== $mode"
