@@ -1882,7 +1882,22 @@ void think(BattlescapeState *bs)
 			for (int i = 0; i < save->getMapSizeXYZ(); ++i)
 				for (TilePart part : { O_WESTWALL, O_NORTHWALL, O_FLOOR })
 					save->getTile(i)->setDiscovered(true, part);
-			report("look_" + runner.lookTerrain, true, "map " + std::to_string(X) + "x" + std::to_string(Y) + "x" + std::to_string(save->getMapSizeZ()) + ", shade " + std::to_string(runner.shade));
+			int craftTiles = 0, soldiers = 0, civilians = 0, aliens = 0;
+			for (int i = 0; i < save->getMapSizeXYZ(); ++i)
+				for (int p = O_FLOOR; p < O_MAX; ++p)
+				{
+					MapData *m = save->getTile(i)->getMapData((TilePart)p);
+					if (m && m->getDataset()->getName() == "PLANE") { ++craftTiles; break; }
+				}
+			for (auto *u : *save->getUnits())
+			{
+				if (u->isOut()) continue;
+				if (u->getFaction() == FACTION_PLAYER) ++soldiers;
+				else if (u->getFaction() == FACTION_NEUTRAL) ++civilians;
+				else ++aliens;
+			}
+			report("look_" + runner.lookTerrain, true, "skyranger tiles " + std::to_string(craftTiles) + ", soldiers " + std::to_string(soldiers)
+				+ ", civilians " + std::to_string(civilians) + ", aliens " + std::to_string(aliens) + ", map " + std::to_string(X) + "x" + std::to_string(Y) + "x" + std::to_string(save->getMapSizeZ()) + ", shade " + std::to_string(runner.shade));
 			runner.phase = Phase::Look;
 			break;
 		}
