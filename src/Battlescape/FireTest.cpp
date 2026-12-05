@@ -1968,6 +1968,16 @@ void think(BattlescapeState *bs)
 				else if (u->getFaction() == FACTION_NEUTRAL) ++civilians;
 				else ++aliens;
 			}
+			std::ostringstream snd;
+			bool soundsOk = true;
+			for (auto *set : *save->getMapDataSets())
+			{
+				if (set->getWalkOffset() < 0 && set->getDoorSound() < 0) continue;
+				snd << set->getName() << " " << set->getWalkOffset() << "/" << set->getDoorSound() << "/" << set->getSlidingDoorSound() << " ";
+				for (int id : { set->getWalkOffset(), set->getWalkOffset() + 13, set->getDoorSound(), set->getSlidingDoorSound() })
+					if (id >= 0 && !bs->getGame()->getMod()->getSoundByDepth(0, id)) soundsOk = false;
+			}
+			report("look_sounds_" + runner.lookTerrain, soundsOk, snd.str().empty() ? std::string("all sets play the global sounds") : "walkOffset/door/sliding door per set (sound ids): " + snd.str());
 			report("look_" + runner.lookTerrain, true, "skyranger tiles " + std::to_string(craftTiles) + ", soldiers " + std::to_string(soldiers)
 				+ ", civilians " + std::to_string(civilians) + ", aliens " + std::to_string(aliens) + ", map " + std::to_string(X) + "x" + std::to_string(Y) + "x" + std::to_string(save->getMapSizeZ()) + ", shade " + std::to_string(runner.shade));
 			runner.phase = Phase::Look;
