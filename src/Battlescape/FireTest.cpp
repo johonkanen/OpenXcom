@@ -55,6 +55,9 @@
 #include "../Savegame/ItemContainer.h"
 #include "../Savegame/Soldier.h"
 #include "../Savegame/Ufo.h"
+#include "../Savegame/MissionSite.h"
+#include "../Mod/AlienDeployment.h"
+#include "../Mod/RuleAlienMission.h"
 #include "../Savegame/Tile.h"
 #include "../Savegame/BattleUnit.h"
 #include "BattlescapeGenerator.h"
@@ -96,6 +99,7 @@ struct Runner
 	bool collapse = false;     // -fireCollapse 1|<terrain>: building collapse tests (1 = URBAN)
 	std::string collapseTerrain = "URBAN";
 	std::vector<std::string> trunksDone;
+	std::string makeSave;      // -fireMakeSave <file>: write a new-game save with terror sites next to the base, then quit
 	std::string lookTerrain;   // -fireLook <terrain>: screenshots of a generated map (mission from -fireMission with -fireUfo none)
 	int shade = 0;             // -fireShade <0-15>: world shade for the battle (0 day, 15 darkest night)
 	int lookFrame = 0;
@@ -1749,6 +1753,11 @@ bool requested()
 			runner.collapse = args[i + 1] != "0";
 			if (args[i + 1] != "0" && args[i + 1] != "1") runner.collapseTerrain = args[i + 1];
 		}
+		if (args[i] == "-fireMakeSave")
+		{
+			runner.makeSave = args[i + 1];
+			return runner.phase == Phase::Off;
+		}
 		if (args[i] == "-fireLook")
 		{
 			runner.lookTerrain = args[i + 1];
@@ -1785,8 +1794,71 @@ bool requested()
 	return false;
 }
 
+/// A fresh game (as after naming the first base) with a base in Britain and one site of each listed deployment
+/// within Skyranger range, so the terror missions can be flown straight away. Sites with a deployment the loaded
+/// mods don't have are skipped.
+void makeTerrorSave(Game *game)
+{
+	Mod *mod = game->getMod();
+	SavedGame *save = mod->newSave(DIFF_EXPERIENCED);
+	const double D = M_PI / 180;
+	auto rad = [D](double deg) { return (deg < 0 ? deg + 360 : deg) * D; };
+	Base *base = save->getBases()->front();
+	base->setName("Terror Test");
+	base->setLongitude(rad(-1.5));
+	base->setLatitude(52.5 * -D); // OpenXcom latitude grows southwards
+	for (auto *craft : *base->getCrafts())
+	{
+		craft->setLongitude(base->getLongitude());
+		craft->setLatitude(base->getLatitude());
+	}
+	base->calculateServices(save);
+	save->setGlobeLongitude(base->getLongitude());
+	save->setGlobeLatitude(base->getLatitude());
+	save->setGlobeZoom(3);
+
+	struct SiteDef { const char *mission, *deployment, *race; double lon, lat; };
+	const SiteDef sites[] = {
+		{ "STR_ALIEN_TERROR", "STR_PORT_TERROR", "STR_SECTOID", 4.3, 51.9 },            // Rotterdam
+		{ "STR_ALIEN_TERROR", "STR_ISLAND_TERROR", "STR_FLOATER", -6.3, 49.9 },         // Isles of Scilly
+		{ "STR_ALIEN_SHIP_ATTACK", "STR_UFO_CARGO_SHIP_P1", "STR_SNAKEMAN", 3.0, 55.5 }, // North Sea
+		{ "STR_ALIEN_SHIP_ATTACK", "STR_UFO_CRUISE_SHIP_P1", "STR_SECTOID", -7.5, 47.5 }, // Bay of Biscay
+		{ "STR_ALIEN_TERROR", "STR_TERROR_MISSION", "STR_SECTOID", 2.35, 48.85 },        // Paris, stock city
+	};
+	std::ostringstream made;
+	for (const auto &d : sites)
+	{
+		const RuleAlienMission *rule = mod->getAlienMission(d.mission);
+		AlienDeployment *dep = mod->getDeployment(d.deployment);
+		if (!rule || !dep) continue;
+		MissionSite *site = new MissionSite(rule, dep, nullptr);
+		site->setLongitude(rad(d.lon));
+		site->setLatitude(d.lat * -D);
+		site->setId(save->getId(dep->getMarkerName()));
+		site->setSecondsRemaining(30 * 24 * 3600);
+		site->setAlienRace(d.race);
+		site->setDetected(true);
+		save->getMissionSites()->push_back(site);
+		made << " " << d.deployment;
+	}
+	save->setName("Terror sites test");
+	game->setSavedGame(save);
+	save->save(runner.makeSave, mod);
+	SavedGame check;
+	check.load(runner.makeSave, mod, game->getLanguage());
+	Log(LOG_INFO) << "[FIRETEST] wrote " << runner.makeSave << " with sites:" << made.str() << "; reloads with "
+		<< check.getMissionSites()->size() << " sites, " << check.getBases()->front()->getSoldiers()->size() << " soldiers";
+	runner.phase = Phase::Done;
+	game->quit();
+}
+
 void startBattle(Game *game)
 {
+	if (!runner.makeSave.empty())
+	{
+		makeTerrorSave(game);
+		return;
+	}
 	runner.out.open(runner.outPath, std::ios::out | std::ios::trunc);
 	runner.phase = Phase::Static;
 	RNG::setSeed(runner.seed ? runner.seed : SEED);
