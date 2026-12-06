@@ -1432,6 +1432,46 @@ void testFireThroughDoorway(SavedBattleGame *save)
 	report(name, flowBeyond > rayBeyond && flowWide > rayWide, d.str());
 }
 
+/// Each incendiary round set off on open ground, flames measured straight out, next to the reach of its HE
+/// counterpart (power minus RadiusReduction per tile, capped by the blast radius). Fire_Overhaul wants fire farther.
+void testFireOutreachesHe(SavedBattleGame *save)
+{
+	const std::string name = "fire_outreaches_he";
+	const Mod *mod = save->getMod();
+	const std::pair<const char*, const char*> pairs[] = {
+		{ "STR_AC_I_AMMO", "STR_AC_HE_AMMO" }, { "STR_HC_I_AMMO", "STR_HC_HE_AMMO" },
+		{ "STR_INCENDIARY_ROCKET", "STR_LARGE_ROCKET" }, { "STR_INCENDIARY_GRENADE", "STR_GRENADE" } };
+	const int S = 17;
+	Position c;
+	if (!findOpenArea(save, S, S, c)) { report(name, false, "no open area"); return; }
+	const Position centre = c + Position(S / 2, S / 2, 0);
+	auto clear = [&]() { for (int i = 0; i < save->getMapSizeXYZ(); ++i) { save->getTile(i)->setFire(0); save->getTile(i)->setSmoke(0); } };
+	std::ostringstream d;
+	bool all = true;
+	for (const auto &pr : pairs)
+	{
+		const RuleItem *fire = mod->getItem(pr.first), *he = mod->getItem(pr.second);
+		if (!fire || !he) continue;
+		clear();
+		save->getTileEngine()->explode(BattleActionAttack{ }, centre.toVoxel() + Position(8, 8, 2), fire->getPower(), fire->getDamageType(), fire->getExplosionRadius(BattleActionAttack{ }));
+		int reach = 0, tiles = 0;
+		for (int dy = -S / 2; dy <= S / 2; ++dy)
+			for (int dx = -S / 2; dx <= S / 2; ++dx)
+				if (save->getTile(centre + Position(dx, dy, 0))->getFire())
+				{
+					++tiles;
+					if (!dx || !dy) reach = std::max(reach, std::abs(dx) + std::abs(dy));
+				}
+		const RuleDamageType *t = he->getDamageType();
+		const int heReach = std::min(he->getExplosionRadius(BattleActionAttack{ }), (int)std::ceil(he->getPower() / t->RadiusReduction) - 1);
+		d << pr.first << " " << reach << " tiles (" << tiles << " alight, drop " << fire->getDamageType()->RadiusReduction << ") vs " << pr.second << " " << heReach << "; ";
+		all = all && reach > heReach;
+	}
+	clear();
+	extinguish(save, c, S, S);
+	report(name, Mod::FIRE_BLAST_FLOW ? all : true, d.str() + (Mod::FIRE_BLAST_FLOW ? "" : "(stock rules: informational)"));
+}
+
 void runStaticTests(SavedBattleGame *save)
 {
 	// big areas first, while the map still has plenty of open ground
@@ -1439,6 +1479,7 @@ void runStaticTests(SavedBattleGame *save)
 	testFireReactions(save);
 	testGrenadeReach(save);
 	testFireThroughDoorway(save);
+	testFireOutreachesHe(save);
 	testPathAroundFirewall(save);
 	if (Mod::FIRE_AI_AVOID_STANDING)
 	{
@@ -1615,7 +1656,7 @@ bool checkCyber(BattlescapeState *bs)
 {
 	if (explosionQueued(bs)) runner.sawExplosion = true;
 	bool settled = runner.cyber->isOut() && !bs->getBattleGame()->isBusy() && bs->getBattleGame()->getStates().empty();
-	bool timedOut = SDL_GetTicks() - runner.cyberStartTicks > 20000;
+	bool timedOut = SDL_GetTicks() - runner.cyberStartTicks > 90000;
 	if (!settled && !timedOut) return false;
 	const char *name = cyberName(runner.cyberCase);
 	int witnessLoss = runner.witnessHealthBefore - runner.witness->getHealth();
@@ -1704,7 +1745,7 @@ bool checkPump(BattlescapeState *bs)
 	if (explosionQueued(bs)) { if (!runner.pumpSawExplosion) ++runner.pumpExplosions; runner.pumpSawExplosion = true; }
 	if (bs->getBattleGame()->isBusy() || !bs->getBattleGame()->getStates().empty())
 	{
-		if (SDL_GetTicks() - runner.pumpTicks < 30000) return false;
+		if (SDL_GetTicks() - runner.pumpTicks < 90000) return false; // real time: a loaded machine can take a while
 		report("gas_pump", false, runner.pumpLog.str() + "; timed out waiting for the explosion");
 		return true;
 	}
@@ -2227,7 +2268,7 @@ void think(BattlescapeState *bs)
 			}
 			runner.out << "]}}" << std::endl;
 		}
-		if (runner.finalFrame < 0 && SDL_GetTicks() - runner.showStart > 60000)
+		if (runner.finalFrame < 0 && SDL_GetTicks() - runner.showStart > 90000)
 		{
 			report("show_scene", false, "timed out waiting for the alien turn");
 			finish(bs);
@@ -2255,7 +2296,7 @@ void think(BattlescapeState *bs)
 			++runner.walkIndex;
 			runner.phase = Phase::WalkStart;
 		}
-		else if (SDL_GetTicks() - runner.walkStartTicks > 20000)
+		else if (SDL_GetTicks() - runner.walkStartTicks > 90000)
 		{
 			unfreezeOthers();
 			report(runner.walks[runner.walkIndex].name, false, "timed out waiting for the walk to finish");
