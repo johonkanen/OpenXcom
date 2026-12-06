@@ -31,6 +31,7 @@
 #include <functional>
 #include <typeinfo>
 #include <cstdlib>
+#include <chrono>
 #include "../Engine/Game.h"
 #include "../Engine/Screen.h"
 #include "../Engine/Options.h"
@@ -82,6 +83,15 @@ namespace
 {
 
 const uint64_t SEED = 20261129;
+
+/// Milliseconds on a monotonic clock, for the real-time timeouts. Not SDL_GetTicks(): SDL 1.2 reads the wall clock
+/// (gettimeofday), and when WSL corrects that clock backwards, now - start wraps to ~4 billion and every wait times out.
+Uint32 nowMs()
+{
+	using namespace std::chrono;
+	static const steady_clock::time_point start = steady_clock::now();
+	return (Uint32)duration_cast<milliseconds>(steady_clock::now() - start).count();
+}
 
 enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, PumpWait, Look, Done };
 
@@ -1570,7 +1580,7 @@ bool startWalk(BattlescapeState *bs)
 		return false;
 	}
 	bs->getBattleGame()->statePushBack(new UnitWalkBState(bs->getBattleGame(), ba));
-	runner.walkStartTicks = SDL_GetTicks();
+	runner.walkStartTicks = nowMs();
 	return true;
 }
 
@@ -1631,7 +1641,7 @@ bool startCyber(BattlescapeState *bs)
 	runner.witness = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, c + Position(5, 1, 0));
 	runner.witnessHealthBefore = runner.witness->getHealth();
 	runner.sawExplosion = false;
-	runner.cyberStartTicks = SDL_GetTicks();
+	runner.cyberStartTicks = nowMs();
 	if (runner.cyberCase == 0)
 	{
 		runner.cyber->setHealthForTest(2);
@@ -1656,7 +1666,7 @@ bool checkCyber(BattlescapeState *bs)
 {
 	if (explosionQueued(bs)) runner.sawExplosion = true;
 	bool settled = runner.cyber->isOut() && !bs->getBattleGame()->isBusy() && bs->getBattleGame()->getStates().empty();
-	bool timedOut = SDL_GetTicks() - runner.cyberStartTicks > 90000;
+	bool timedOut = nowMs() - runner.cyberStartTicks > 90000;
 	if (!settled && !timedOut) return false;
 	const char *name = cyberName(runner.cyberCase);
 	int witnessLoss = runner.witnessHealthBefore - runner.witness->getHealth();
@@ -1735,7 +1745,7 @@ bool startPump(BattlescapeState *bs)
 	runner.pumpTile->damage(O_OBJECT, 1000, save->getObjectiveType());
 	pushTerrainExplosion(bs, runner.pumpTile);
 	runner.pumpRound = 0;
-	runner.pumpTicks = SDL_GetTicks();
+	runner.pumpTicks = nowMs();
 	return true;
 }
 
@@ -1745,7 +1755,7 @@ bool checkPump(BattlescapeState *bs)
 	if (explosionQueued(bs)) { if (!runner.pumpSawExplosion) ++runner.pumpExplosions; runner.pumpSawExplosion = true; }
 	if (bs->getBattleGame()->isBusy() || !bs->getBattleGame()->getStates().empty())
 	{
-		if (SDL_GetTicks() - runner.pumpTicks < 90000) return false; // real time: a loaded machine can take a while
+		if (nowMs() - runner.pumpTicks < 90000) return false; // real time: a loaded machine can take a while
 		report("gas_pump", false, runner.pumpLog.str() + "; timed out waiting for the explosion");
 		return true;
 	}
@@ -1786,7 +1796,7 @@ bool checkPump(BattlescapeState *bs)
 	save->prepareNewTurn();
 	bs->getBattleGame()->checkForCasualties(nullptr, BattleActionAttack{ }, false, false);
 	if (Tile *t = save->getTileEngine()->checkForTerrainExplosions()) pushTerrainExplosion(bs, t);
-	runner.pumpTicks = SDL_GetTicks();
+	runner.pumpTicks = nowMs();
 	return false;
 }
 
@@ -1866,7 +1876,7 @@ void setupShow(BattlescapeState *bs)
 	bs->getMap()->getCamera()->setViewLevel(0);
 	bs->getMap()->getCamera()->centerOnPosition(c + Position(6, 4, 0));
 	runner.sceneCenter = c + Position(6, 4, 0);
-	runner.showStart = SDL_GetTicks();
+	runner.showStart = nowMs();
 	std::ostringstream d;
 	d << "area " << str(c) << ", soldier " << (soldier ? str(soldier->getPosition()) : "none")
 	  << ", firewall x=" << c.x + 6 << " y=" << c.y + 1 << ".." << c.y + 7
@@ -2251,7 +2261,7 @@ void think(BattlescapeState *bs)
 		{
 			// diagnostics: who is acting and what the battle state stack looks like
 			const BattleUnit *sel = save->getSelectedUnit();
-			runner.out << "{\"diag\":{\"ms\":" << (SDL_GetTicks() - runner.showStart) << ",\"turn\":" << save->getTurn()
+			runner.out << "{\"diag\":{\"ms\":" << (nowMs() - runner.showStart) << ",\"turn\":" << save->getTurn()
 				<< ",\"side\":" << (int)save->getSide() << ",\"busy\":" << bs->getBattleGame()->isBusy();
 			if (sel)
 			{
@@ -2268,7 +2278,7 @@ void think(BattlescapeState *bs)
 			}
 			runner.out << "]}}" << std::endl;
 		}
-		if (runner.finalFrame < 0 && SDL_GetTicks() - runner.showStart > 90000)
+		if (runner.finalFrame < 0 && nowMs() - runner.showStart > 90000)
 		{
 			report("show_scene", false, "timed out waiting for the alien turn");
 			finish(bs);
@@ -2296,7 +2306,7 @@ void think(BattlescapeState *bs)
 			++runner.walkIndex;
 			runner.phase = Phase::WalkStart;
 		}
-		else if (SDL_GetTicks() - runner.walkStartTicks > 90000)
+		else if (nowMs() - runner.walkStartTicks > 90000)
 		{
 			unfreezeOthers();
 			report(runner.walks[runner.walkIndex].name, false, "timed out waiting for the walk to finish");
