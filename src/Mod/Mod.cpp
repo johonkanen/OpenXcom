@@ -194,6 +194,7 @@ int Mod::FIRE_AI_ESCAPE_PENALTY;
 bool Mod::FIRE_AI_AVOID_STANDING;
 int Mod::FIRE_SPREAD_UP_DIVISOR;
 int Mod::FIRE_SPREAD_UP_BONUS;
+bool Mod::FIRE_BLAST_FLOW;
 int Mod::FIRE_SPREAD_BONUS;
 int Mod::FIRE_BURN_TIME_PERCENT;
 int Mod::FIRE_INCENDIARY_MIN_TURNS;
@@ -286,6 +287,7 @@ void Mod::resetGlobalStatics()
 	FIRE_AI_AVOID_STANDING = false;
 	FIRE_SPREAD_UP_DIVISOR = 0;
 	FIRE_SPREAD_UP_BONUS = 0;
+	FIRE_BLAST_FLOW = false;
 	FIRE_SPREAD_BONUS = 0;
 	FIRE_BURN_TIME_PERCENT = 100;
 	FIRE_INCENDIARY_MIN_TURNS = 0;
@@ -2815,6 +2817,7 @@ void Mod::loadConstants(const YAML::YamlNodeReader &reader)
 	reader.tryRead("fireAiAvoidStanding", FIRE_AI_AVOID_STANDING);
 	reader.tryRead("fireSpreadUpDivisor", FIRE_SPREAD_UP_DIVISOR);
 	reader.tryRead("fireSpreadUpBonus", FIRE_SPREAD_UP_BONUS);
+	reader.tryRead("fireBlastFlow", FIRE_BLAST_FLOW);
 	reader.tryRead("fireSpreadBonus", FIRE_SPREAD_BONUS);
 	reader.tryRead("fireBurnTimePercent", FIRE_BURN_TIME_PERCENT);
 	reader.tryRead("fireIncendiaryMinTurns", FIRE_INCENDIARY_MIN_TURNS);
