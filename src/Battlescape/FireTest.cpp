@@ -1382,12 +1382,63 @@ void testGrenadeReach(SavedBattleGame *save)
 	extinguish(save, c, 13, 13);
 }
 
+/// An incendiary blast just in front of a one-tile gap in a wall: straight rays put a narrow wedge through it,
+/// fireBlastFlow lets it spread out on the far side. Runs both on the same spot and reports the setting in force.
+void testFireThroughDoorway(SavedBattleGame *save)
+{
+	const std::string name = "fire_through_doorway";
+	const RuleItem *item = save->getMod()->getItem("STR_INCENDIARY_GRENADE");
+	if (!item) { report(name, true, "no STR_INCENDIARY_GRENADE (Incendiary_Grenade mod off)"); return; }
+	MapData *wall = nullptr;
+	int wallSet = -1, wallId = -1;
+	auto *sets = save->getMapDataSets();
+	for (int si = 0; si < (int)sets->size(); ++si)
+		for (int oi = 0; oi < (int)sets->at(si)->getSize(); ++oi)
+		{
+			MapData *m = sets->at(si)->getObject(oi);
+			if (m->getObjectType() != O_NORTHWALL || m->isDoor() || m->isUFODoor()) continue;
+			if (!wall || m->getBlock(DT_IN) > wall->getBlock(DT_IN)) { wall = m; wallSet = si; wallId = oi; }
+		}
+	if (!wall) { report(name, false, "no north wall piece on this map"); return; }
+	const int W = 13, H = 10;
+	Position c;
+	if (!findOpenArea(save, W, H, c)) { report(name, false, "no open area"); return; }
+	const int doorX = c.x + 6, wallY = c.y + 5; // the north wall of row wallY separates it from the row above
+	for (int x = c.x; x < c.x + W; ++x)
+		if (x != doorX) save->getTile(Position(x, wallY, c.z))->setMapData(wall, wallId, wallSet, O_NORTHWALL);
+	const Position grenade(doorX, wallY - 1, c.z);
+	auto clear = [&]() { for (int i = 0; i < save->getMapSizeXYZ(); ++i) { save->getTile(i)->setFire(0); save->getTile(i)->setSmoke(0); } };
+	auto blast = [&](bool flow, int &beyond, int &widest)
+	{
+		clear();
+		const bool keep = Mod::FIRE_BLAST_FLOW;
+		Mod::FIRE_BLAST_FLOW = flow;
+		save->getTileEngine()->explode(BattleActionAttack{ }, grenade.toVoxel() + Position(8, 8, 2), item->getPower(), item->getDamageType(), item->getExplosionRadius(BattleActionAttack{ }));
+		Mod::FIRE_BLAST_FLOW = keep;
+		beyond = 0; widest = 0;
+		for (int y = wallY; y < c.y + H; ++y)
+			for (int x = c.x; x < c.x + W; ++x)
+				if (save->getTile(Position(x, y, c.z))->getFire()) { ++beyond; widest = std::max(widest, std::abs(x - doorX)); }
+	};
+	int rayBeyond, rayWide, flowBeyond, flowWide;
+	blast(false, rayBeyond, rayWide);
+	blast(true, flowBeyond, flowWide);
+	clear();
+	for (int x = c.x; x < c.x + W; ++x) save->getTile(Position(x, wallY, c.z))->setMapData(nullptr, -1, -1, O_NORTHWALL);
+	extinguish(save, c, W, H);
+	std::ostringstream d;
+	d << "fireBlastFlow " << Mod::FIRE_BLAST_FLOW << "; wall " << partName(wall) << " (fire block " << wall->getBlock(DT_IN) << "), grenade 1 tile in front of the gap; beyond the wall: straight rays "
+	  << rayBeyond << " tiles burning, out to " << rayWide << " either side of the gap; flowing fire " << flowBeyond << " tiles, out to " << flowWide;
+	report(name, flowBeyond > rayBeyond && flowWide > rayWide, d.str());
+}
+
 void runStaticTests(SavedBattleGame *save)
 {
 	// big areas first, while the map still has plenty of open ground
 	testFirePointAvoidsFire(save);
 	testFireReactions(save);
 	testGrenadeReach(save);
+	testFireThroughDoorway(save);
 	testPathAroundFirewall(save);
 	if (Mod::FIRE_AI_AVOID_STANDING)
 	{
