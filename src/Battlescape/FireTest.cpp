@@ -1896,6 +1896,11 @@ void finish(BattlescapeState *bs)
 
 } // namespace
 
+bool running()
+{
+	return runner.phase != Phase::Off;
+}
+
 bool requested()
 {
 	const auto &args = CrossPlatform::getArgs();

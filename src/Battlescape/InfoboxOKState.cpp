@@ -25,6 +25,8 @@
 #include "../Engine/Options.h"
 #include "../Savegame/SavedGame.h"
 #include "../Savegame/SavedBattleGame.h"
+#include "../Engine/Logger.h"
+#include "FireTest.h"
 
 namespace OpenXcom
 {
@@ -87,6 +89,20 @@ InfoboxOKState::~InfoboxOKState()
 void InfoboxOKState::btnOkClick(Action *)
 {
 	_game->popState();
+}
+
+/**
+ * During automated fire tests (-fireTest) the message is logged and closed at once:
+ * the run is headless and would otherwise wait for an OK click forever.
+ */
+void InfoboxOKState::think()
+{
+	State::think();
+	if (FireTest::running())
+	{
+		Log(LOG_INFO) << "[FIRETEST] infobox closed: " << _txtTitle->getText();
+		_game->popState();
+	}
 }
 
 }

@@ -43,6 +43,8 @@ public:
 	~InfoboxOKState();
 	/// Handler for clicking the OK button.
 	void btnOkClick(Action *action);
+	/// Closes itself during automated fire tests (nobody there to click OK).
+	void think() override;
 };
 
 }
