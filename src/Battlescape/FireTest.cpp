@@ -34,6 +34,8 @@
 #include <chrono>
 #include "../Engine/Game.h"
 #include "../Engine/Screen.h"
+#include "../Engine/Surface.h"
+#include "../Engine/SurfaceSet.h"
 #include "../Engine/Options.h"
 #include "../Engine/CrossPlatform.h"
 #include "../Engine/Logger.h"
@@ -237,6 +239,55 @@ bool findOpenArea(SavedBattleGame *save, int w, int h, Position &corner, bool cl
 		}
 	}
 	return false;
+}
+
+/// Like findOpenArea, but when no patch that big is free, flatten one: everything standing on it (walls, objects,
+/// the upper floors of buildings) is removed. Needs ground on every tile and no unit nearby; picks the patch
+/// with the least to remove, so the buildings other tests use are spared where possible.
+bool forceOpenArea(SavedBattleGame *save, int w, int h, Position &corner)
+{
+	if (findOpenArea(save, w, h, corner)) return true;
+	const int margin = 2;
+	int best = INT_MAX;
+	Position bestCorner;
+	for (int y = margin; y + h + margin < save->getMapSizeY(); ++y)
+		for (int x = margin; x + w + margin < save->getMapSizeX(); ++x)
+		{
+			bool ok = true;
+			int cost = 0;
+			for (int dy = -1; dy <= h && ok; ++dy)
+				for (int dx = -1; dx <= w && ok; ++dx)
+				{
+					Tile *t = save->getTile(Position(x + dx, y + dy, 0));
+					ok = t && t->getMapData(O_FLOOR) && t->getTerrainLevel() == 0 && !t->getFire() && !t->getSmoke();
+					for (int z = 0; ok && z < save->getMapSizeZ(); ++z)
+					{
+						Tile *u = save->getTile(Position(x + dx, y + dy, z));
+						for (TilePart part : { O_OBJECT, O_WESTWALL, O_NORTHWALL, O_FLOOR })
+							if ((z > 0 || part != O_FLOOR) && u->getMapData(part)) cost += z > 0 ? 10 : 1; // buildings cost most
+					}
+				}
+			for (auto *u : *save->getUnits())
+				if (ok && !u->isOut() && u->getTile())
+				{
+					Position q = u->getPosition();
+					ok = !(q.x >= x - 3 && q.x <= x + w + 2 && q.y >= y - 3 && q.y <= y + h + 2);
+				}
+			if (ok && cost < best) { best = cost; bestCorner = Position(x, y, 0); }
+		}
+	if (best == INT_MAX) return false;
+	for (int z = 0; z < save->getMapSizeZ(); ++z)
+		for (int dy = -1; dy <= h; ++dy)
+			for (int dx = -1; dx <= w; ++dx)
+			{
+				Position p = bestCorner + Position(dx, dy, z);
+				Tile *t = save->getTile(p);
+				for (TilePart part : { O_OBJECT, O_WESTWALL, O_NORTHWALL, O_FLOOR })
+					if (z > 0 || part != O_FLOOR) t->setMapData(nullptr, -1, -1, part);
+				if (z == 0) runner.usedTiles.insert(save->getTileIndex(p));
+			}
+	corner = bestCorner;
+	return true;
 }
 
 BattleUnit *spawn(SavedBattleGame *save, const std::string &type, UnitFaction faction, Position pos)
@@ -564,7 +615,8 @@ bool findBuildingPair(SavedBattleGame *save, Tile *&below, Tile *&above, bool de
 		if (!t->getMapData(O_OBJECT) && !t->getMapData(O_WESTWALL) && !t->getMapData(O_NORTHWALL)) continue;
 		Tile *u = save->getTile(p + Position(0, 0, 1));
 		if (!u || !u->getMapData(O_FLOOR) || u->getFlammability() == 255 || !u->getFuel() || u->getFire()) continue;
-		if (destructibleFloor && u->getMapData(O_FLOOR)->getArmor() == 255) continue;
+		// the burn-out destroys the floor only if the floor itself burns (a burning wall on it is not enough)
+		if (destructibleFloor && (u->getMapData(O_FLOOR)->getArmor() == 255 || u->getMapData(O_FLOOR)->getFlammable() == 255 || !u->getMapData(O_FLOOR)->getFuel())) continue;
 		int roofed = 0;
 		for (int dir = 0; dir <= 6; dir += 2)
 		{
@@ -730,6 +782,7 @@ void testBarnFloorCollapses(SavedBattleGame *save)
 	}
 	std::ostringstream d;
 	d << "below " << str(below->getPosition()) << ", upper floor fuel " << above->getFuel();
+	const MapData *floorBefore = above->getMapData(O_FLOOR);
 	// feed the ground-floor fire until the floor above catches
 	int rounds = 0;
 	while (rounds < 30 && above->getFire() == 0)
@@ -763,7 +816,7 @@ void testBarnFloorCollapses(SavedBattleGame *save)
 		save->prepareNewTurn();
 		++burnRounds;
 	}
-	bool collapsed = above->getMapData(O_FLOOR) == nullptr;
+	bool collapsed = above->getMapData(O_FLOOR) != floorBefore; // gone, or replaced by its destroyed version
 	d << ", burned " << burnRounds << " rounds, upper floor " << (collapsed ? "destroyed" : "still there");
 	report(name, collapsed, d.str());
 }
@@ -1450,10 +1503,11 @@ void testFireOutreachesHe(SavedBattleGame *save)
 	const Mod *mod = save->getMod();
 	const std::pair<const char*, const char*> pairs[] = {
 		{ "STR_AC_I_AMMO", "STR_AC_HE_AMMO" }, { "STR_HC_I_AMMO", "STR_HC_HE_AMMO" },
-		{ "STR_INCENDIARY_ROCKET", "STR_LARGE_ROCKET" }, { "STR_INCENDIARY_GRENADE", "STR_GRENADE" } };
-	const int S = 17;
+		{ "STR_INCENDIARY_ROCKET", "STR_LARGE_ROCKET" }, { "STR_INCENDIARY_GRENADE", "STR_GRENADE" },
+		{ "STR_INCENDIARY_BLASTER_BOMB", "STR_BLASTER_BOMB" } };
+	const int S = 25; // room for the blaster bomb's 11 tiles
 	Position c;
-	if (!findOpenArea(save, S, S, c)) { report(name, false, "no open area"); return; }
+	if (!forceOpenArea(save, S, S, c)) { report(name, false, "no open area"); return; }
 	const Position centre = c + Position(S / 2, S / 2, 0);
 	auto clear = [&]() { for (int i = 0; i < save->getMapSizeXYZ(); ++i) { save->getTile(i)->setFire(0); save->getTile(i)->setSmoke(0); } };
 	std::ostringstream d;
@@ -1482,14 +1536,59 @@ void testFireOutreachesHe(SavedBattleGame *save)
 	report(name, Mod::FIRE_BLAST_FLOW ? all : true, d.str() + (Mod::FIRE_BLAST_FLOW ? "" : "(stock rules: informational)"));
 }
 
+/// Incendiary_Grenade's orange sprites (made by tools/incendiary_sprites.py) are loaded for the grenade and the
+/// incendiary blaster bomb: every frame exists and is mostly the orange ramp (palette 16-31), unlike the HE originals.
+void testIncendiarySprites(SavedBattleGame *save)
+{
+	const std::string name = "incendiary_sprites";
+	Mod *mod = save->getBattleState()->getGame()->getMod();
+	std::ostringstream d;
+	bool all = true;
+	auto orangeShare = [&](const char *set, int index, int &pixels) -> int
+	{
+		pixels = 0;
+		const Surface *f = index >= 0 ? mod->getSurfaceSet(set)->getFrame(index) : nullptr;
+		if (!f) return -1;
+		int orange = 0;
+		for (int y = 0; y < f->getHeight(); ++y)
+			for (int x = 0; x < f->getWidth(); ++x)
+			{
+				Uint8 c = f->getPixel(x, y);
+				if (!c) continue;
+				++pixels;
+				if (c >= 16 && c < 32) ++orange;
+			}
+		return pixels ? orange * 100 / pixels : 0;
+	};
+	for (const char *type : { "STR_INCENDIARY_GRENADE", "STR_INCENDIARY_BLASTER_BOMB" })
+	{
+		const RuleItem *item = mod->getItem(type);
+		if (!item) { d << type << " missing; "; all = false; continue; }
+		d << type << ":";
+		std::vector<std::pair<const char*, int>> sprites = { { "BIGOBS.PCK", item->getBigSprite() }, { "FLOOROB.PCK", item->getFloorSprite() } };
+		if (item->getBattleType() == BT_GRENADE)
+			for (int dir = 0; dir < 8; ++dir) sprites.push_back({ "HANDOB.PCK", item->getHandSprite() + dir });
+		for (const auto &sp : sprites)
+		{
+			int pixels;
+			int pct = orangeShare(sp.first, sp.second, pixels);
+			d << " " << sp.first << "#" << sp.second << " " << (pct < 0 ? std::string("missing") : std::to_string(pct) + "% orange of " + std::to_string(pixels));
+			all = all && pct >= 60;
+		}
+		d << "; ";
+	}
+	report(name, all, d.str());
+}
+
 void runStaticTests(SavedBattleGame *save)
 {
 	// big areas first, while the map still has plenty of open ground
+	testFireOutreachesHe(save); // 25 x 25: the biggest
+	testIncendiarySprites(save);
 	testFirePointAvoidsFire(save);
 	testFireReactions(save);
 	testGrenadeReach(save);
 	testFireThroughDoorway(save);
-	testFireOutreachesHe(save);
 	testPathAroundFirewall(save);
 	if (Mod::FIRE_AI_AVOID_STANDING)
 	{
