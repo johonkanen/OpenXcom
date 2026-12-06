@@ -458,6 +458,7 @@ public:
 	static int FIRE_SPREAD_UP_DIVISOR;    // >0: fire also tries to ignite the tile above with smoke / divisor
 	static bool FIRE_TRIGGERS_SELF_DESTRUCT; // units that explode on death (Cyberdisc) also explode when fire kills them
 	static int FIRE_SPREAD_UP_BONUS;      // flat % added to the upward ignite chance (needs FIRE_SPREAD_UP_DIVISOR > 0)
+	static bool FIRE_BLAST_FLOW;          // incendiary blasts flow tile by tile (fan out past doorways and corners) instead of straight rays (false = stock)
 	static int FIRE_SPREAD_BONUS;         // flat % added to the sideways ignite chance of fire spreading to neighbour tiles (0 = stock)
 	static int FIRE_BURN_TIME_PERCENT;    // fuel is scaled by this when a tile catches fire: burns fuel * % / 100 + 1 rounds (100 = stock)
 	static bool FIRE_BURNS_WALLS;         // a burnt-out fire also destroys the tile's flammable walls (crop rows, hedges, fences); stock leaves them to relight forever
