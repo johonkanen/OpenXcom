@@ -35,6 +35,8 @@ namespace FireTest
 	bool requested();
 	/// Build the test battle and enter the battlescape.
 	void startBattle(Game *game);
+	/// Is a test battle under way?
+	bool running();
 	/// Drive the tests; called once per battlescape frame.
 	void think(BattlescapeState *bs);
 }
