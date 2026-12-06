@@ -29,10 +29,16 @@ namespace
 const Uint32 accurate = 4;
 Uint32 slowTick()
 {
-	static Uint32 old_time = SDL_GetTicks();
-	static Uint64 false_time = static_cast<Uint64>(old_time) << accurate;
+	// SDL 1.2 on Linux reads the wall clock, which can be stepped backwards (NTP, a VM resyncing its clock);
+	// stepped back past SDL_Init it wraps to ~4 billion. Count only plausible forward steps, so a clock step
+	// neither freezes every timer until the clock catches up nor throws them into the far future.
+	static Uint64 old_time = ((Uint64)SDL_GetTicks()) << accurate;
+	static Uint64 false_time = old_time;
 	Uint64 new_time = ((Uint64)SDL_GetTicks()) << accurate;
-	false_time += (new_time - old_time) / Timer::gameSlowSpeed;
+	if (new_time > old_time && new_time - old_time <= (Uint64(60000) << accurate))
+	{
+		false_time += (new_time - old_time) / Timer::gameSlowSpeed;
+	}
 	old_time = new_time;
 	return false_time >> accurate;
 }
