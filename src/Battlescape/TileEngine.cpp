@@ -3384,6 +3384,120 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 			hitSide = (center.x % 16 + center.y % 16 - 15) > 0 ? 1 : -1;
 	}
 
+	// what the blast does to one tile it reaches with power_ left (rays and fire flow both use it)
+	auto affectTile = [&](Tile *dest, int power_)
+	{
+		ret = tilesAffected.insert(std::make_pair(dest, 0)); // check if we had this tile already affected
+
+		const int tileDmg = type->getTileFinalDamage(power_);
+		if (tileDmg > ret.first->second)
+		{
+			ret.first->second = tileDmg;
+		}
+		if (ret.second)
+		{
+			const int damage = type->getRandomDamage(power_);
+			BattleUnit *bu = dest->getOverlappingUnit(_save);
+
+			toRemove.clear();
+			if (bu)
+			{
+				if (dest->getPosition() == centetTile)
+				{
+					// direct hit, similar to ground zero but AI will remember attacker, done for compatibility
+					hitUnit(attack, bu, Position(0, 0, 0), damage, type, rangeAtack);
+				}
+				else if (
+						(
+							Position::distance2dSq(dest->getPosition(), centetTile) < 4
+							&& dest->getPosition().z == centetTile.z
+						)
+						|| dest->getPosition().z > centetTile.z
+					)
+				{
+					// ground zero effect is in effect, or unit is above explosion
+					hitUnit(attack, bu, Position(0, 0, -1), damage, type, rangeAtack);
+				}
+				else
+				{
+					// directional damage relative to explosion position.
+					// units above the explosion will be hit in the legs, units lateral to or below will be hit in the torso
+					hitUnit(attack, bu, centetTile + Position(0, 0, 5) - dest->getPosition(), damage, type, rangeAtack);
+				}
+
+				// Affect all items and units in inventory
+				const int itemDamage = bu->getOverKillDamage();
+				if (itemDamage > 0)
+				{
+					for (auto* bi : *bu->getInventory())
+					{
+						if (!hitUnit(attack, bi->getUnit(), Position(0, 0, 0), itemDamage, type, rangeAtack) && type->getItemFinalDamage(itemDamage) > bi->getRules()->getArmor())
+						{
+							toRemove.push_back(bi);
+						}
+					}
+				}
+			}
+			// Affect all items and units on ground
+			for (auto* bi : *dest->getInventory())
+			{
+				if (!hitUnit(attack, bi->getUnit(), Position(0, 0, 0), damage, type) && type->getItemFinalDamage(damage) > bi->getRules()->getArmor())
+				{
+					toRemove.push_back(bi);
+				}
+			}
+			for (auto* bi : toRemove)
+			{
+				_save->removeItem(bi);
+			}
+
+			hitTile(dest, damage, type);
+		}
+	};
+
+	if (Mod::FIRE_BLAST_FLOW && type->ResistType == DT_IN)
+	{
+		// fire flows instead of shooting out in straight rays: tile by tile along the strongest path, paying the same
+		// per tile (diagonals 50% more with FireBlastCalc) and through walls as a ray would, so through a doorway it
+		// spreads out again on the far side like real flames. Open ground burns about as before.
+		struct Node { int power; double length; };
+		std::map<Tile*, Node> best;
+		std::vector<std::pair<int, Tile*>> heap; // max-heap on power left
+		Tile *start = _save->getTile(centetTile);
+		best[start] = { power, 0.0 };
+		heap.push_back({ power, start });
+		const int dirs[10][3] = { {0,-1,0}, {1,-1,0}, {1,0,0}, {1,1,0}, {0,1,0}, {-1,1,0}, {-1,0,0}, {-1,-1,0}, {0,0,1}, {0,0,-1} };
+		while (!heap.empty())
+		{
+			std::pop_heap(heap.begin(), heap.end());
+			auto [p, cur] = heap.back();
+			heap.pop_back();
+			const Node node = best[cur];
+			if (p != node.power) continue; // stale entry
+			affectTile(cur, p);
+			for (const auto &d : dirs)
+			{
+				Tile *next = _save->getTile(cur->getPosition() + Position(d[0], d[1], d[2]));
+				if (!next) continue;
+				const bool diagonal = d[0] && d[1];
+				const double length = node.length + (diagonal ? M_SQRT2 : 1.0);
+				if (length > maxRadius + 0.01) continue;
+				int np = p - type->RadiusReduction;
+				if (d[2]) np -= vertdec;
+				if (diagonal && type->FireBlastCalc) np -= 0.5f * type->RadiusReduction;
+				const bool skipObject = cur == start && diagonalWall == 0;
+				np -= verticalBlockage(cur, next, type->ResistType, skipObject) * 2;
+				np -= horizontalBlockage(cur, next, type->ResistType, skipObject) * 2;
+				if (np <= 0) continue;
+				auto it = best.find(next);
+				if (it != best.end() && it->second.power >= np) continue;
+				best[next] = { np, length };
+				heap.push_back({ np, next });
+				std::push_heap(heap.begin(), heap.end());
+			}
+		}
+	}
+	else
 	for (int fi = -90; fi <= 90; fi += 5)
 	{
 		// raytrace every 3 degrees makes sure we cover all tiles in a circle.
@@ -3403,72 +3517,7 @@ void TileEngine::explode(BattleActionAttack attack, Position center, int power, 
 			{
 				if (power_ > 0)
 				{
-					ret = tilesAffected.insert(std::make_pair(dest, 0)); // check if we had this tile already affected
-
-					const int tileDmg = type->getTileFinalDamage(power_);
-					if (tileDmg > ret.first->second)
-					{
-						ret.first->second = tileDmg;
-					}
-					if (ret.second)
-					{
-						const int damage = type->getRandomDamage(power_);
-						BattleUnit *bu = dest->getOverlappingUnit(_save);
-
-						toRemove.clear();
-						if (bu)
-						{
-							if (dest->getPosition() == centetTile)
-							{
-								// direct hit, similar to ground zero but AI will remember attacker, done for compatibility
-								hitUnit(attack, bu, Position(0, 0, 0), damage, type, rangeAtack);
-							}
-							else if (
-									(
-										Position::distance2dSq(dest->getPosition(), centetTile) < 4
-										&& dest->getPosition().z == centetTile.z
-									)
-									|| dest->getPosition().z > centetTile.z
-								)
-							{
-								// ground zero effect is in effect, or unit is above explosion
-								hitUnit(attack, bu, Position(0, 0, -1), damage, type, rangeAtack);
-							}
-							else
-							{
-								// directional damage relative to explosion position.
-								// units above the explosion will be hit in the legs, units lateral to or below will be hit in the torso
-								hitUnit(attack, bu, centetTile + Position(0, 0, 5) - dest->getPosition(), damage, type, rangeAtack);
-							}
-
-							// Affect all items and units in inventory
-							const int itemDamage = bu->getOverKillDamage();
-							if (itemDamage > 0)
-							{
-								for (auto* bi : *bu->getInventory())
-								{
-									if (!hitUnit(attack, bi->getUnit(), Position(0, 0, 0), itemDamage, type, rangeAtack) && type->getItemFinalDamage(itemDamage) > bi->getRules()->getArmor())
-									{
-										toRemove.push_back(bi);
-									}
-								}
-							}
-						}
-						// Affect all items and units on ground
-						for (auto* bi : *dest->getInventory())
-						{
-							if (!hitUnit(attack, bi->getUnit(), Position(0, 0, 0), damage, type) && type->getItemFinalDamage(damage) > bi->getRules()->getArmor())
-							{
-								toRemove.push_back(bi);
-							}
-						}
-						for (auto* bi : toRemove)
-						{
-							_save->removeItem(bi);
-						}
-
-						hitTile(dest, damage, type);
-					}
+					affectTile(dest, power_);
 				}
 
 				l += 1.0;
