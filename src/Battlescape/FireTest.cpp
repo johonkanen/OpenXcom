@@ -2034,10 +2034,21 @@ void geoThink(Game *game)
 		<< (craft->getMissionComplete() ? " (mission complete)" : "") << ", " << craft->getNumTotalUnits() << " units aboard; UFO "
 		<< (ufo ? (ufo->getStatus() == Ufo::LANDED ? "landed, " + std::to_string(ufo->getSecondsRemaining()) + " s left" : "not landed") : "gone");
 	const bool ufoStays = ufo && ufo->getStatus() == Ufo::LANDED && ufo->getSecondsRemaining() > 5;
-	if (runner.assault == "stay")
+	if (runner.assault == "stay" || runner.assault == "returning")
 	{
-		bool pass = hovering && !craft->getMissionComplete() && craft->getStatus() == "STR_OUT" && craft->getNumTotalUnits() == 4 && ufoStays;
-		report("assault_craft_stays", pass, d.str());
+		bool pass;
+		if (runner.assault == "stay")
+		{
+			pass = hovering && !craft->getMissionComplete() && craft->getStatus() == "STR_OUT" && craft->getNumTotalUnits() == 4 && ufoStays;
+			report("assault_craft_stays", pass, d.str());
+		}
+		else
+		{
+			// a craft already heading home (a save from before the option was on): turning the option on lets it be redirected
+			Options::craftStaysAfterMission = true;
+			pass = home && craft->getMissionComplete();
+			report("assault_returning_craft", pass, d.str());
+		}
 		if (!pass)
 		{
 			finishAssault(game);
@@ -2046,6 +2057,12 @@ void geoThink(Game *game)
 		Ufo *next = nullptr;
 		for (auto *u : *save->getUfos()) if (u->getId() == runner.assaultUfo2Id) next = u;
 		craft->setDestination(next); // fly on to the next grounded UFO: the landing question should come up there
+		if (craft->getMissionComplete())
+		{
+			report("assault_redirect_clears_return", false, "still flagged mission complete after redirecting");
+			finishAssault(game);
+			return;
+		}
 		craft->setSpeed(craft->getCraftStats().speedMax);
 		runner.phase = Phase::AssaultLand;
 		return;
@@ -2208,12 +2225,13 @@ void makeTerrorSave(Game *game)
 /// craftStaysAfterMission (-fireAssault): a new game, the Skyranger with 4 soldiers landed next to a landed small scout
 /// in Britain, a second landed UFO ~90 km away. The battle is aborted at once with everyone aboard (variant "wounded": everyone hurt first), then the
 /// debriefing is clicked through and geoThink checks where the craft and the UFO are. Variants: stay (option on),
-/// wounded (option on, nobody fit left: the craft goes home), stock (option off: home, UFO takes off in 5 s).
+/// wounded (option on, nobody fit left: the craft goes home), stock (option off: home, UFO takes off in 5 s),
+/// returning (option off for the battle, then on: the craft heading home is redirected to the second UFO).
 void startAssault(Game *game)
 {
 	runner.out.open(runner.outPath, std::ios::out | std::ios::trunc);
 	RNG::setSeed(runner.seed ? runner.seed : SEED);
-	Options::craftStaysAfterMission = runner.assault != "stock";
+	Options::craftStaysAfterMission = runner.assault != "stock" && runner.assault != "returning";
 	Log(LOG_INFO) << "[FIRETEST] assault test " << runner.assault << ", results -> " << runner.outPath;
 	Mod *mod = game->getMod();
 	SavedGame *save = mod->newSave(DIFF_BEGINNER);

@@ -105,7 +105,7 @@ EOF
     run -fireBreach 1 -fireTest "$U/breach.jsonl"
     outs=("$U/firetest.jsonl" "$U/show.jsonl" "$U/pump.jsonl" "$U/collapse.jsonl" "$U/collapse_forest.jsonl" "$U/collapse_jungle.jsonl" "$U/breach.jsonl")
     # craftStaysAfterMission (a game option, not a mod): retreat from a landed UFO, check the craft on the geoscape
-    for v in stay wounded stock; do
+    for v in stay wounded stock returning; do
       run -fireAssault $v -fireTest "$U/assault_$v.jsonl"
       outs+=("$U/assault_$v.jsonl")
     done
