@@ -66,6 +66,7 @@ private:
 	Region *_region;
 	Country *_country;
 	Base *_base;
+	Craft *_stayingCraft; // craftStaysAfterMission: the craft left hovering over the mission site
 	std::vector<DebriefingStat*> _stats;
 	std::vector<SoldierStatsEntry> _soldierStats;
 	TextButton *_btnOk, *_btnStats, *_btnSell, *_btnTransfer;

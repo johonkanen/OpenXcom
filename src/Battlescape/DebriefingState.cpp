@@ -83,7 +83,7 @@ namespace OpenXcom
  * @param game Pointer to the core game.
  */
 DebriefingState::DebriefingState() :
-	_eventToSpawn(nullptr), _region(0), _country(0),
+	_eventToSpawn(nullptr), _region(0), _country(0), _stayingCraft(nullptr),
 	_positiveScore(true), _destroyBase(false), _promotions(false), _showSellButton(true), _initDone(false),
 	_pageNumber(0)
 {
@@ -915,6 +915,12 @@ void DebriefingState::btnOkClick(Action *)
 					soldier->setCraftAndMoveEquipment(nullptr, _base, _game->getSavedGame()->getMonthsPassed() == -1);
 				}
 			}
+			// craftStaysAfterMission: a craft with nobody fit left aboard flies home after all
+			if (_stayingCraft && _stayingCraft->getNumTotalUnits() == 0)
+			{
+				_stayingCraft->returnToBase();
+				_stayingCraft->setMissionComplete(true);
+			}
 
 			// refresh! (we may have sold some prisoners in the meantime; directly from Debriefing)
 			for (const auto& pair : _containmentStateInfo)
@@ -1129,8 +1135,15 @@ void DebriefingState::prepareDebriefing()
 						target = "STR_MISSION_SITE";
 					}
 				}
-				craft->returnToBase();
-				craft->setMissionComplete(true);
+				if (Options::craftStaysAfterMission)
+				{
+					craft->setDestination(nullptr); // hover over the site; btnOkClick sends it home if nobody fit is left aboard
+				}
+				else
+				{
+					craft->returnToBase();
+					craft->setMissionComplete(true);
+				}
 				craft->setInBattlescape(false);
 				for (auto* follower : craft->getCraftFollowers())
 				{
@@ -1337,7 +1350,11 @@ void DebriefingState::prepareDebriefing()
 			// takes off immediately and proceeds according to its mission directive
 			if (ufo->getStatus() == Ufo::LANDED && (aborted || playersSurvived == 0))
 			{
-				 ufo->setSecondsRemaining(5);
+				// craftStaysAfterMission: after a retreat the UFO keeps its landing time, so it can be attacked again
+				if (!Options::craftStaysAfterMission || playersSurvived == 0)
+				{
+					ufo->setSecondsRemaining(5);
+				}
 			}
 			// if XCom succeeds, or it's a crash site, the UFO disappears
 			else
@@ -2056,6 +2073,10 @@ void DebriefingState::prepareDebriefing()
 	if (craft)
 	{
 		reequipCraft(base, craft, true);
+		if (Options::craftStaysAfterMission && target != "STR_BASE")
+		{
+			_stayingCraft = craft;
+		}
 	}
 	else
 	{
