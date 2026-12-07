@@ -17,6 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "Craft.h"
+#include "../Engine/Options.h"
 #include <algorithm>
 #include "../fmath.h"
 #include "../Engine/Language.h"
@@ -521,6 +522,10 @@ std::string Craft::getAltitude() const
  */
 void Craft::setDestination(Target *dest)
 {
+	if (_mission && dest != (Target*)_base && Options::craftStaysAfterMission)
+	{
+		_mission = false; // a craft heading home after a mission was sent somewhere else
+	}
 	if (_status != "STR_OUT")
 	{
 		_takeoff = 60;
