@@ -23,6 +23,7 @@ namespace OpenXcom
 
 class Game;
 class BattlescapeState;
+class Craft;
 
 /**
  * Automated fire behaviour tests (test branch only).
@@ -39,6 +40,10 @@ namespace FireTest
 	bool running();
 	/// Drive the tests; called once per battlescape frame.
 	void think(BattlescapeState *bs);
+	/// -fireAssault: check the craft after the debriefing; called once per geoscape frame.
+	void geoThink(Game *game);
+	/// -fireAssault: the landing question came up for this craft.
+	void landingOffered(Game *game, Craft *craft);
 }
 
 }

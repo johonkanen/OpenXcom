@@ -82,6 +82,7 @@
 #include "LowFuelState.h"
 #include "MultipleTargetsState.h"
 #include "ConfirmLandingState.h"
+#include "../Battlescape/FireTest.h"
 #include "ItemsArrivingState.h"
 #include "CraftErrorState.h"
 #include "DogfightErrorState.h"
@@ -761,6 +762,7 @@ void GeoscapeState::init()
 void GeoscapeState::think()
 {
 	State::think();
+	FireTest::geoThink(_game);
 
 	_zoomInEffectTimer->think(this, 0);
 	_zoomOutEffectTimer->think(this, 0);

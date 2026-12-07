@@ -63,6 +63,7 @@
 #include "../Interface/Cursor.h"
 #include "../Engine/Exception.h"
 #include "../Engine/Options.h"
+#include "FireTest.h"
 #include "../Engine/RNG.h"
 #include "../Basescape/ManageAlienContainmentState.h"
 #include "../Basescape/TransferBaseState.h"
@@ -862,6 +863,17 @@ void DebriefingState::btnTransferClick(Action *)
  * Returns to the previous screen.
  * @param action Pointer to an action.
  */
+void DebriefingState::think()
+{
+	State::think();
+	if (FireTest::running() && !_testOkClicked)
+	{
+		_testOkClicked = true;
+		Log(LOG_INFO) << "[FIRETEST] debriefing OK";
+		btnOkClick(nullptr);
+	}
+}
+
 void DebriefingState::btnOkClick(Action *)
 {
 	_game->popState();
