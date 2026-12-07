@@ -368,7 +368,7 @@ InterceptState::InterceptState(Globe *globe, bool useCustomSound, Base *base, Ta
 			}
 			if (_target)
 			{
-				bool craftReturning = xcraft->getLowFuel() || xcraft->getMissionComplete();
+				bool craftReturning = xcraft->getLowFuel() || (xcraft->getMissionComplete() && !Options::craftStaysAfterMission);
 				if (craftReturning)
 				{
 					auto disabledColor = _game->getMod()->getInterface("intercept")->getElement("disabled")->color;
@@ -433,7 +433,7 @@ void InterceptState::lstCraftsLeftClick(Action *)
 		return c->getStatus() == "STR_READY" || (
 			 (c->getStatus() == "STR_OUT" || Options::craftLaunchAlways) &&
 			 !c->getLowFuel() &&
-			 !c->getMissionComplete() );
+			 (!c->getMissionComplete() || Options::craftStaysAfterMission) );
 	};
 
 	unsigned int row;
