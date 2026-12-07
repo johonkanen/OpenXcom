@@ -74,6 +74,11 @@
 #include "Map.h"
 #include "Camera.h"
 #include "TileEngine.h"
+#include "../Geoscape/GeoscapeState.h"
+#include "../Savegame/AlienMission.h"
+#include "../Savegame/Region.h"
+#include "../Savegame/GameTime.h"
+#include "../Mod/RuleRegion.h"
 
 namespace OpenXcom
 {
@@ -95,7 +100,7 @@ Uint32 nowMs()
 	return (Uint32)duration_cast<milliseconds>(steady_clock::now() - start).count();
 }
 
-enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, PumpWait, Look, Done };
+enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, PumpWait, Look, AssaultBattle, AssaultGeo, AssaultLand, Done };
 
 struct Runner
 {
@@ -115,6 +120,9 @@ struct Runner
 	std::string makeSave;      // -fireMakeSave <file>: write a new-game save with terror sites next to the base, then quit
 	std::string lookTerrain;   // -fireLook <terrain>: screenshots of a generated map (mission from -fireMission with -fireUfo none)
 	int shade = 0;             // -fireShade <0-15>: world shade for the battle (0 day, 15 darkest night)
+	std::string assault;       // -fireAssault stay|wounded|stock: retreat from a landed UFO, then check the craft on the geoscape
+	Craft *assaultCraft = nullptr;
+	int assaultUfoId = 0, assaultUfo2Id = 0, assaultFrames = 0;
 	int lookFrame = 0;
 	std::vector<Position> lookSpots;
 	int pumpsLast = 0;
@@ -2000,6 +2008,69 @@ bool running()
 	return runner.phase != Phase::Off;
 }
 
+void finishAssault(Game *game);
+
+void geoThink(Game *game)
+{
+	if (runner.phase == Phase::AssaultLand && ++runner.assaultFrames > 15000)
+	{
+		Craft *c = runner.assaultCraft;
+		report("assault_flies_on", false, "no landing offered at the second UFO; craft speed " + std::to_string(c->getSpeed())
+			+ ", destination " + (c->getDestination() ? c->getDestination()->getType() : std::string("none")) + ", distance " + std::to_string(c->getDestination() ? c->getDistance(c->getDestination()) : -1.0)
+			+ ", game time " + std::to_string(game->getSavedGame()->getTime()->getHour()) + ":" + std::to_string(game->getSavedGame()->getTime()->getMinute()));
+		finishAssault(game);
+		return;
+	}
+	if (runner.phase != Phase::AssaultGeo || game->getSavedGame()->getSavedBattle()) return;
+	SavedGame *save = game->getSavedGame();
+	Craft *craft = runner.assaultCraft;
+	Ufo *ufo = nullptr;
+	for (auto *u : *save->getUfos()) if (u->getId() == runner.assaultUfoId) ufo = u;
+	std::ostringstream d;
+	const bool home = craft->getDestination() == (Target*)craft->getBase();
+	const bool hovering = craft->getDestination() == nullptr;
+	d << "craftStaysAfterMission " << Options::craftStaysAfterMission << "; craft " << craft->getStatus()
+		<< (home ? ", flying home" : hovering ? ", hovering over the site" : ", other destination")
+		<< (craft->getMissionComplete() ? " (mission complete)" : "") << ", " << craft->getNumTotalUnits() << " units aboard; UFO "
+		<< (ufo ? (ufo->getStatus() == Ufo::LANDED ? "landed, " + std::to_string(ufo->getSecondsRemaining()) + " s left" : "not landed") : "gone");
+	const bool ufoStays = ufo && ufo->getStatus() == Ufo::LANDED && ufo->getSecondsRemaining() > 5;
+	if (runner.assault == "stay")
+	{
+		bool pass = hovering && !craft->getMissionComplete() && craft->getStatus() == "STR_OUT" && craft->getNumTotalUnits() == 4 && ufoStays;
+		report("assault_craft_stays", pass, d.str());
+		if (!pass)
+		{
+			finishAssault(game);
+			return;
+		}
+		Ufo *next = nullptr;
+		for (auto *u : *save->getUfos()) if (u->getId() == runner.assaultUfo2Id) next = u;
+		craft->setDestination(next); // fly on to the next grounded UFO: the landing question should come up there
+		craft->setSpeed(craft->getCraftStats().speedMax);
+		runner.phase = Phase::AssaultLand;
+		return;
+	}
+	if (runner.assault == "wounded")
+	{
+		report("assault_wounded_go_home", home && craft->getMissionComplete() && craft->getNumTotalUnits() == 0, d.str());
+	}
+	else
+	{
+		report("assault_stock_goes_home", home && craft->getMissionComplete() && ufo && ufo->getSecondsRemaining() <= 5, d.str());
+	}
+	finishAssault(game);
+}
+
+void landingOffered(Game *game, Craft *craft)
+{
+	if (runner.phase != Phase::AssaultLand) return;
+	Ufo *ufo = dynamic_cast<Ufo*>(craft->getDestination());
+	report("assault_flies_on", craft == runner.assaultCraft && ufo && ufo->getId() == runner.assaultUfo2Id,
+		"landing offered at " + (ufo ? ufo->getRules()->getType() : std::string("?")) + " after " + std::to_string(runner.assaultFrames) + " geoscape frames, "
+		+ std::to_string(craft->getNumTotalUnits()) + " units aboard, fuel " + std::to_string(craft->getFuelPercentage()) + "%");
+	finishAssault(game);
+}
+
 bool requested()
 {
 	const auto &args = CrossPlatform::getArgs();
@@ -2055,6 +2126,10 @@ bool requested()
 		if (args[i] == "-fireMission")
 		{
 			runner.missionType = args[i + 1];
+		}
+		if (args[i] == "-fireAssault")
+		{
+			runner.assault = args[i + 1];
 		}
 		if (args[i] == "-fireSpread")
 		{
@@ -2130,8 +2205,135 @@ void makeTerrorSave(Game *game)
 	game->quit();
 }
 
+/// craftStaysAfterMission (-fireAssault): a new game, the Skyranger with 4 soldiers landed next to a landed small scout
+/// in Britain, a second landed UFO ~90 km away. The battle is aborted at once with everyone aboard (variant "wounded": everyone hurt first), then the
+/// debriefing is clicked through and geoThink checks where the craft and the UFO are. Variants: stay (option on),
+/// wounded (option on, nobody fit left: the craft goes home), stock (option off: home, UFO takes off in 5 s).
+void startAssault(Game *game)
+{
+	runner.out.open(runner.outPath, std::ios::out | std::ios::trunc);
+	RNG::setSeed(runner.seed ? runner.seed : SEED);
+	Options::craftStaysAfterMission = runner.assault != "stock";
+	Log(LOG_INFO) << "[FIRETEST] assault test " << runner.assault << ", results -> " << runner.outPath;
+	Mod *mod = game->getMod();
+	SavedGame *save = mod->newSave(DIFF_BEGINNER);
+	const double D = M_PI / 180;
+	Base *base = save->getBases()->front();
+	base->setName("Assault Test");
+	save->addMonth(); // a running campaign (months passed -1 is the not-yet-started game: the debriefing would go to the main menu)
+	save->increaseDaysPassed();
+	base->setLongitude(358.5 * D);
+	base->setLatitude(52.5 * -D);
+	Craft *craft = nullptr;
+	for (auto *c : *base->getCrafts())
+	{
+		c->setLongitude(base->getLongitude());
+		c->setLatitude(base->getLatitude());
+		if (!craft && c->getRules()->getMaxUnits() > 0) craft = c;
+	}
+	int aboard = 0;
+	for (auto *soldier : *base->getSoldiers())
+	{
+		soldier->setCraft(aboard < 4 ? craft : nullptr);
+		++aboard;
+	}
+	base->calculateServices(save);
+
+	const RuleAlienMission *missionRule = mod->getAlienMission("STR_ALIEN_RESEARCH", true);
+	AlienMission *mission = new AlienMission(*missionRule);
+	mission->setId(save->getId("ALIEN_MISSIONS"));
+	mission->setRace("STR_SECTOID");
+	mission->setRegion(save->locateRegion(*base)->getRules()->getType(), *mod);
+	save->getAlienMissions().push_back(mission);
+	Ufo *ufo = new Ufo(mod->getUfo("STR_SMALL_SCOUT", true), save->getId("STR_UFO_UNIQUE"));
+	ufo->setId(save->getId("STR_UFO"));
+	ufo->setMissionInfo(mission, mod->getUfoTrajectory(missionRule->getWave(0).trajectory, true));
+	ufo->setLongitude(0.5 * D);
+	ufo->setLatitude(51.5 * -D);
+	ufo->setStatus(Ufo::LANDED);
+	ufo->setAltitude("STR_GROUND");
+	ufo->setSecondsRemaining(3600);
+	ufo->setDetected(true);
+	save->getUfos()->push_back(ufo);
+	runner.assaultUfoId = ufo->getId();
+	Ufo *ufo2 = new Ufo(mod->getUfo("STR_MEDIUM_SCOUT", true), save->getId("STR_UFO_UNIQUE")); // the next target, ~90 km away
+	ufo2->setId(save->getId("STR_UFO"));
+	ufo2->setMissionInfo(mission, mod->getUfoTrajectory(missionRule->getWave(0).trajectory, true));
+	ufo2->setLongitude(359.5 * D);
+	ufo2->setLatitude(52.0 * -D);
+	ufo2->setStatus(Ufo::LANDED);
+	ufo2->setAltitude("STR_GROUND");
+	ufo2->setSecondsRemaining(4 * 3600);
+	ufo2->setDetected(true);
+	save->getUfos()->push_back(ufo2);
+	runner.assaultUfo2Id = ufo2->getId();
+	runner.assaultCraft = craft;
+	craft->setLongitude(ufo->getLongitude());
+	craft->setLatitude(ufo->getLatitude());
+	craft->setStatus("STR_OUT"); // first: setDestination on a craft not yet out starts a take-off countdown
+	craft->setDestination(ufo);
+	craft->setSpeed(0);
+	save->setGlobeLongitude(ufo->getLongitude());
+	save->setGlobeLatitude(ufo->getLatitude());
+	game->setSavedGame(save);
+
+	SavedBattleGame *bgame = new SavedBattleGame(mod, game->getLanguage());
+	save->setBattleGame(bgame);
+	bgame->setMissionType("STR_UFO_GROUND_ASSAULT");
+	BattlescapeGenerator bgen(game);
+	bgen.setTerrain(mod->getTerrain("CULTA", true));
+	bgen.setCraft(craft);
+	bgen.setUfo(ufo);
+	bgen.setAlienRace("STR_SECTOID");
+	bgen.setAlienItemlevel(0);
+	bgame->setDepth(0);
+	bgen.run();
+
+	game->setState(new GeoscapeState);
+	Options::baseXResolution = Options::baseXBattlescape;
+	Options::baseYResolution = Options::baseYBattlescape;
+	game->getScreen()->resetDisplay(false);
+	BattlescapeState *bs = new BattlescapeState;
+	bs->getBattleGame()->spawnFromPrimedItems();
+	game->pushState(bs);
+	bgame->setBattleState(bs);
+	bgame->startFirstTurn();
+	runner.phase = Phase::AssaultBattle;
+}
+
+void finishAssault(Game *game)
+{
+	runner.out << "{\"summary\":{\"passed\":" << runner.passed << ",\"failed\":" << runner.failed << "}}" << std::endl;
+	runner.out.close();
+	Log(LOG_INFO) << "[FIRETEST] done: " << runner.passed << " passed, " << runner.failed << " failed";
+	runner.phase = Phase::Done;
+	game->quit();
+}
+
+/// Retreat at once, everyone still aboard (the craft is the exit area).
+void assaultRetreat(BattlescapeState *bs)
+{
+	SavedBattleGame *save = bs->getGame()->getSavedGame()->getSavedBattle();
+	int inExit = 0;
+	for (auto *u : *save->getUnits())
+	{
+		if (u->getOriginalFaction() != FACTION_PLAYER || u->isOut()) continue;
+		if (runner.assault == "wounded") u->setHealthForTest(u->getBaseStats()->health / 2);
+		if (u->isInExitArea(START_POINT)) ++inExit;
+	}
+	Log(LOG_INFO) << "[FIRETEST] retreating with " << inExit << " units aboard";
+	runner.phase = Phase::AssaultGeo;
+	save->setAborted(true);
+	bs->finishBattle(true, inExit);
+}
+
 void startBattle(Game *game)
 {
+	if (!runner.assault.empty())
+	{
+		startAssault(game);
+		return;
+	}
 	if (!runner.makeSave.empty())
 	{
 		makeTerrorSave(game);
@@ -2203,6 +2405,11 @@ void startBattle(Game *game)
 
 void think(BattlescapeState *bs)
 {
+	if (runner.phase == Phase::AssaultBattle)
+	{
+		assaultRetreat(bs);
+		return;
+	}
 	SavedBattleGame *save = bs->getGame()->getSavedGame()->getSavedBattle();
 	switch (runner.phase)
 	{

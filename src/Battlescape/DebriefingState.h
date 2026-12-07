@@ -66,6 +66,7 @@ private:
 	Region *_region;
 	Country *_country;
 	Base *_base;
+	bool _testOkClicked = false;
 	Craft *_stayingCraft; // craftStaysAfterMission: the craft left hovering over the mission site
 	std::vector<DebriefingStat*> _stats;
 	std::vector<SoldierStatsEntry> _soldierStats;
@@ -116,6 +117,8 @@ public:
 	void btnOkClick(Action *action);
 	/// Prepare debriefing.
 	void init() override;
+	/// Test branch: clicks OK by itself while an automated test runs.
+	void think() override;
 	/// Handler for clicking the STATS button.
 	void btnStatsClick(Action *action);
 	/// Handler for clicking the SELL button.

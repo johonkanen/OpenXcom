@@ -18,6 +18,7 @@
  */
 #include "CraftErrorState.h"
 #include "ConfirmLandingState.h"
+#include "../Battlescape/FireTest.h"
 #include <sstream>
 #include "../Engine/Game.h"
 #include "../Engine/LocalizedText.h"
@@ -146,6 +147,7 @@ ConfirmLandingState::~ConfirmLandingState()
  */
 void ConfirmLandingState::init()
 {
+	FireTest::landingOffered(_game, _craft);
 	State::init();
 	Base* b = dynamic_cast<Base*>(_craft->getDestination());
 	if (b == _craft->getBase())
