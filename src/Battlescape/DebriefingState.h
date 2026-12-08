@@ -38,6 +38,8 @@ class Country;
 class RuleItem;
 class RuleEvent;
 class BattleUnit;
+class ItemContainer;
+class Language;
 struct UnitStats;
 
 struct DebriefingStat {
@@ -67,6 +69,8 @@ private:
 	Country *_country;
 	Base *_base;
 	Craft *_stayingCraft; // craftStaysAfterMission: the craft left hovering over the mission site
+	bool _trip = false, _tripCounting = false; // craftStaysAfterMission: a trip of chained missions; counting XCOM gear
+	std::map<const RuleItem*, int> _tripStored, _tripRounds;
 	std::vector<DebriefingStat*> _stats;
 	std::vector<SoldierStatsEntry> _soldierStats;
 	TextButton *_btnOk, *_btnStats, *_btnSell, *_btnTransfer;
@@ -101,6 +105,12 @@ private:
 	void recoverAlien(BattleUnit *from, Base *base, Craft* craft);
 	/// Reequips a craft after a mission.
 	void reequipCraft(Base *base, Craft *craft, bool vehicleItemsCanBeDestroyed);
+	/// craftStaysAfterMission: put the XCOM gear that came back into the craft instead of restocking from the base.
+	void tripReequip(Base *base, Craft *craft);
+	/// Adds items to the base stores (counting XCOM gear during a trip).
+	void storeItems(Base *base, const RuleItem *rule, int quantity);
+	/// Counts rounds left in a clip.
+	void addRounds(const RuleItem *rule, int rounds);
 	/// 0 = score, 1 = stat improvement, 2 = recovered items
 	int _pageNumber;
 	/// Sets the visibility according to the _pageNumber
@@ -108,6 +118,8 @@ private:
 	/// Creates a string for the soldier stats table from a stat difference value
 	std::string makeSoldierString(int stat);
 public:
+	/// Re-equips a craft from a store (base stores, or what came back from a mission); see the .cpp.
+	static void reequipCraftFrom(ItemContainer *stores, Craft *craft, const ItemContainer *vehicleLoadout, bool vehicleItemsCanBeDestroyed, std::vector<ReequipStat> *missingItems, Language *lang);
 	/// Creates the Debriefing state.
 	DebriefingState();
 	/// Cleans up the Debriefing state.

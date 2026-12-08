@@ -94,6 +94,7 @@ private:
 	ItemContainer *_items;
 	ItemContainer *_tempSoldierItems;
 	ItemContainer *_tempExtraItems;
+	ItemContainer *_tripItems = nullptr, *_tripVehicles = nullptr; // craftStaysAfterMission: loadout the craft left base with (null = not on a trip)
 	std::vector<Vehicle*> _vehicles;
 	std::string _status;
 	bool _lowFuel, _mission, _inBattlescape, _inDogfight;
@@ -221,6 +222,13 @@ public:
 	bool getMissionComplete() const;
 	/// Sets whether the craft has just finished a mission.
 	void setMissionComplete(bool mission);
+	/// craftStaysAfterMission: is the craft on a trip of chained missions (equipment and wounds carry over until home)?
+	bool isOnTrip() const { return _tripItems != nullptr; }
+	/// Starts a trip: remembers the current items and vehicles as the loadout to restore at home.
+	void startTrip();
+	/// Ends a trip at home: returns what is aboard to the base stores and gives back the craft's trip loadout
+	/// to be re-equipped from them. Returns the vehicle loadout (caller deletes it), or null when not on a trip.
+	ItemContainer *endTrip();
 	/// Gets the craft's distance from its base.
 	double getDistanceFromBase() const;
 	/// Gets the craft's fuel consumption at a certain speed.
