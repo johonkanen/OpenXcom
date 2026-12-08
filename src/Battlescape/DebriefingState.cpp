@@ -922,12 +922,12 @@ void DebriefingState::btnOkClick(Action *)
 			// remove the wounded soldiers (and their items too if needed); this was moved here from BattleUnit::postMissionProcedures()
 			for (auto* soldier : *_base->getSoldiers())
 			{
-				if (soldier->getCraft() != nullptr && soldier->isWounded())
+				if (soldier->getCraft() != nullptr && soldier->isWounded() && !soldier->getCraft()->isOnTrip())
 				{
 					soldier->setCraftAndMoveEquipment(nullptr, _base, _game->getSavedGame()->getMonthsPassed() == -1);
 				}
 			}
-			// craftStaysAfterMission: a craft with nobody fit left aboard flies home after all
+			// craftStaysAfterMission: a craft with nobody left aboard flies home after all
 			if (_stayingCraft && _stayingCraft->getNumTotalUnits() == 0)
 			{
 				_stayingCraft->returnToBase();
@@ -1149,11 +1149,18 @@ void DebriefingState::prepareDebriefing()
 				}
 				if (Options::craftStaysAfterMission)
 				{
-					craft->setDestination(nullptr); // hover over the site; btnOkClick sends it home if nobody fit is left aboard
+					// chained missions: equipment and wounds carry over until the craft is home (see tripReequip, btnOkClick)
+					craft->startTrip();
+					_trip = true;
+				}
+				if (Options::craftStaysAfterMission && !aborted)
+				{
+					craft->setDestination(nullptr); // won: hover over the site, ready for the next target; btnOkClick sends it home if nobody is aboard
+					_stayingCraft = craft;
 				}
 				else
 				{
-					craft->returnToBase();
+					craft->returnToBase(); // a retreat ends the trip
 					craft->setMissionComplete(true);
 				}
 				craft->setInBattlescape(false);
@@ -1362,11 +1369,7 @@ void DebriefingState::prepareDebriefing()
 			// takes off immediately and proceeds according to its mission directive
 			if (ufo->getStatus() == Ufo::LANDED && (aborted || playersSurvived == 0))
 			{
-				// craftStaysAfterMission: after a retreat the UFO keeps its landing time, so it can be attacked again
-				if (!Options::craftStaysAfterMission || playersSurvived == 0)
-				{
-					ufo->setSecondsRemaining(5);
-				}
+				 ufo->setSecondsRemaining(5);
 			}
 			// if XCom succeeds, or it's a crash site, the UFO disappears
 			else
@@ -1597,7 +1600,14 @@ void DebriefingState::prepareDebriefing()
 					|| (aborted && bunit->isInExitArea(END_POINT)))
 				{ // so game is not aborted or aborted and unit is on exit area
 					StatAdjustment statIncrease;
+					const int healthLost = bunit->getBaseStats()->health - bunit->getHealth();
 					bunit->postMissionProcedures(_game->getMod(), save, battle, statIncrease);
+					if (_trip && bunit->getGeoscapeSoldier() && healthLost > 0)
+					{
+						// chained missions: the soldier starts the next battle with this health (fatal wounds are not kept)
+						Soldier *s = bunit->getGeoscapeSoldier();
+						s->setHealthMissing(std::max(s->getHealthMissing(), healthLost));
+					}
 					if (bunit->getGeoscapeSoldier())
 						_soldierStats.push_back(std::pair<std::string, UnitStats>(bunit->getGeoscapeSoldier()->getName(), statIncrease.statGrowth));
 					playersInExitArea2++;
@@ -1611,6 +1621,7 @@ void DebriefingState::prepareDebriefing()
 					}
 					else
 					{ // non soldier player = tank
+						_tripCounting = _trip;
 						addItemsToBaseStores(bunit->getType(), base, 1, false);
 
 						auto unloadWeapon = [&](BattleItem *weapon)
@@ -1639,6 +1650,7 @@ void DebriefingState::prepareDebriefing()
 
 						unloadWeapon(bunit->getRightHandWeapon());
 						unloadWeapon(bunit->getLeftHandWeapon());
+						_tripCounting = false;
 					}
 				}
 				else
@@ -1749,6 +1761,8 @@ void DebriefingState::prepareDebriefing()
 			delete craft;
 			save->increaseCraftLostMission();
 			craft = 0; // To avoid a crash down there!!
+			_stayingCraft = nullptr;
+			_trip = false;
 			lostCraft = true;
 		}
 		playersSurvived = 0; // assuming you aborted and left everyone behind
@@ -2046,9 +2060,16 @@ void DebriefingState::prepareDebriefing()
 		{
 			total_clips = pair.second / pair.first->getClipSize();
 		}
-		if (total_clips > 0)
+		int tripClips = _trip ? std::min(total_clips, _tripRounds[pair.first] / pair.first->getClipSize()) : 0;
+		if (total_clips - tripClips > 0)
 		{
-			addItemsToBaseStores(pair.first, base, total_clips, true);
+			addItemsToBaseStores(pair.first, base, total_clips - tripClips, true);
+		}
+		if (tripClips > 0)
+		{
+			_tripCounting = true;
+			addItemsToBaseStores(pair.first, base, tripClips, true);
+			_tripCounting = false;
 		}
 	}
 
@@ -2084,10 +2105,13 @@ void DebriefingState::prepareDebriefing()
 	// reequip craft after a non-base-defense mission (of course only if it's not lost already (that case craft=0))
 	if (craft)
 	{
-		reequipCraft(base, craft, true);
-		if (Options::craftStaysAfterMission && target != "STR_BASE")
+		if (_trip)
 		{
-			_stayingCraft = craft;
+			tripReequip(base, craft);
+		}
+		else
+		{
+			reequipCraft(base, craft, true);
 		}
 	}
 	else
@@ -2240,29 +2264,50 @@ void DebriefingState::prepareDebriefing()
  */
 void DebriefingState::reequipCraft(Base *base, Craft *craft, bool vehicleItemsCanBeDestroyed)
 {
+	reequipCraftFrom(base->getStorageItems(), craft, nullptr, vehicleItemsCanBeDestroyed, &_missingItems, _game->getLanguage());
+}
+
+/**
+ * Re-equips a craft from a store: items up to the craft's item list, vehicles (with full ammo) up to
+ * the given vehicle loadout or, without one, the vehicles it has now.
+ * @param stores Where the items come from (the base stores, or what came back from a mission).
+ * @param missing Where to list what could not be re-equipped (null: don't list).
+ */
+void DebriefingState::reequipCraftFrom(ItemContainer *stores, Craft *craft, const ItemContainer *vehicleLoadout, bool vehicleItemsCanBeDestroyed, std::vector<ReequipStat> *missingItems, Language *lang)
+{
 	auto craftItemsCopy = *craft->getItems()->getContents();
 	for (const auto& pair : craftItemsCopy)
 	{
-		int qty = base->getStorageItems()->getItem(pair.first);
+		int qty = stores->getItem(pair.first);
 		if (qty >= pair.second)
 		{
-			base->getStorageItems()->removeItem(pair.first, pair.second);
+			stores->removeItem(pair.first, pair.second);
 		}
 		else
 		{
 			int missing = pair.second - qty;
-			base->getStorageItems()->removeItem(pair.first, qty);
+			stores->removeItem(pair.first, qty);
 			craft->getItems()->removeItem(pair.first, missing);
-			ReequipStat stat = {pair.first->getType(), missing, craft->getName(_game->getLanguage()), 0};
-			_missingItems.push_back(stat);
+			ReequipStat stat = {pair.first->getType(), missing, craft->getName(lang), 0};
+			if (missingItems) missingItems->push_back(stat);
 		}
 	}
 
 	// Now let's see the vehicles
 	ItemContainer craftVehicles;
-	for (auto* vehicle : *craft->getVehicles())
+	if (vehicleLoadout)
 	{
-		craftVehicles.addItem(vehicle->getRules());
+		for (const auto& pair : *vehicleLoadout->getContents())
+		{
+			craftVehicles.addItem(pair.first, pair.second);
+		}
+	}
+	else
+	{
+		for (auto* vehicle : *craft->getVehicles())
+		{
+			craftVehicles.addItem(vehicle->getRules());
+		}
 	}
 
 	// Now we know how many vehicles (separated by types) we have to read
@@ -2279,15 +2324,15 @@ void DebriefingState::reequipCraft(Base *base, Craft *craft, bool vehicleItemsCa
 	// Ok, now read those vehicles
 	for (const auto& pair : *craftVehicles.getContents())
 	{
-		int qty = base->getStorageItems()->getItem(pair.first);
+		int qty = stores->getItem(pair.first);
 		const RuleItem *tankRule = pair.first;
 		int size = tankRule->getVehicleUnit()->getArmor()->getTotalSize();
 		int canBeAdded = std::min(qty, pair.second);
 		if (qty < pair.second)
 		{ // missing tanks
 			int missing = pair.second - qty;
-			ReequipStat stat = {pair.first->getType(), missing, craft->getName(_game->getLanguage()), 0};
-			_missingItems.push_back(stat);
+			ReequipStat stat = {pair.first->getType(), missing, craft->getName(lang), 0};
+			if (missingItems) missingItems->push_back(stat);
 		}
 		if (tankRule->getVehicleClipAmmo() == nullptr)
 		{ // so this tank does NOT require ammo
@@ -2295,19 +2340,19 @@ void DebriefingState::reequipCraft(Base *base, Craft *craft, bool vehicleItemsCa
 			{
 				craft->getVehicles()->push_back(new Vehicle(tankRule, tankRule->getVehicleClipSize(), size));
 			}
-			base->getStorageItems()->removeItem(pair.first, canBeAdded);
+			stores->removeItem(pair.first, canBeAdded);
 		}
 		else
 		{ // so this tank requires ammo
 			const RuleItem *ammo = tankRule->getVehicleClipAmmo();
 			int ammoPerVehicle = tankRule->getVehicleClipsLoaded();
 
-			int baqty = base->getStorageItems()->getItem(ammo); // Ammo Quantity for this vehicle-type on the base
+			int baqty = stores->getItem(ammo); // Ammo Quantity for this vehicle-type on the base
 			if (baqty < pair.second * ammoPerVehicle)
 			{ // missing ammo
 				int missing = (pair.second * ammoPerVehicle) - baqty;
-				ReequipStat stat = {ammo->getType(), missing, craft->getName(_game->getLanguage()), 0};
-				_missingItems.push_back(stat);
+				ReequipStat stat = {ammo->getType(), missing, craft->getName(lang), 0};
+				if (missingItems) missingItems->push_back(stat);
 			}
 			canBeAdded = std::min(canBeAdded, baqty / ammoPerVehicle);
 			if (canBeAdded > 0)
@@ -2315,9 +2360,9 @@ void DebriefingState::reequipCraft(Base *base, Craft *craft, bool vehicleItemsCa
 				for (int j = 0; j < canBeAdded; ++j)
 				{
 					craft->getVehicles()->push_back(new Vehicle(tankRule, tankRule->getVehicleClipSize(), size));
-					base->getStorageItems()->removeItem(ammo, ammoPerVehicle);
+					stores->removeItem(ammo, ammoPerVehicle);
 				}
-				base->getStorageItems()->removeItem(pair.first, canBeAdded);
+				stores->removeItem(pair.first, canBeAdded);
 			}
 		}
 	}
@@ -2334,7 +2379,7 @@ void DebriefingState::addItemsToBaseStores(const RuleItem *ruleItem, Base *base,
 {
 	if (!considerTransformations)
 	{
-		base->getStorageItems()->addItem(ruleItem, quantity);
+		storeItems(base, ruleItem, quantity);
 	}
 	else
 	{
@@ -2361,7 +2406,7 @@ void DebriefingState::addItemsToBaseStores(const RuleItem *ruleItem, Base *base,
 							runningTotal += it;
 							if (runningTotal >= roll)
 							{
-								base->getStorageItems()->addItem(pair.first, position);
+								storeItems(base, pair.first, position);
 								break;
 							}
 							++position;
@@ -2371,13 +2416,13 @@ void DebriefingState::addItemsToBaseStores(const RuleItem *ruleItem, Base *base,
 				else
 				{
 					// no RNG
-					base->getStorageItems()->addItem(pair.first, quantity * pair.second.front());
+					storeItems(base, pair.first, quantity * pair.second.front());
 				}
 			}
 		}
 		else
 		{
-			base->getStorageItems()->addItem(ruleItem, quantity);
+			storeItems(base, ruleItem, quantity);
 		}
 	}
 }
@@ -2408,6 +2453,60 @@ void DebriefingState::addItemsToBaseStores(const std::string &itemType, Base *ba
  * @param from Items recovered from the battlescape.
  * @param base Base to add items to.
  */
+/**
+ * Adds items to the base stores; during a trip of chained missions (craftStaysAfterMission),
+ * XCOM gear is also counted so tripReequip can put it back into the craft.
+ */
+void DebriefingState::storeItems(Base *base, const RuleItem *rule, int quantity)
+{
+	base->getStorageItems()->addItem(rule, quantity);
+	if (_tripCounting && quantity > 0)
+	{
+		_tripStored[rule] += quantity;
+	}
+}
+
+/**
+ * Counts rounds left in a clip (turned into whole clips later), and those of XCOM gear on a trip separately.
+ */
+void DebriefingState::addRounds(const RuleItem *rule, int rounds)
+{
+	_rounds[rule] += rounds;
+	if (_tripCounting)
+	{
+		_tripRounds[rule] += rounds;
+	}
+}
+
+/**
+ * craftStaysAfterMission: the craft is not restocked from the base during a trip of chained missions.
+ * The XCOM gear that came back from the mission goes back into the craft instead: items up to its item
+ * list (what is missing stays missing until the craft is home), vehicles that survived with the ammo
+ * that came back, anything else that fits in the craft inventory on top. The loadout it left base
+ * with is given back when it lands at home (GeoscapeState).
+ */
+void DebriefingState::tripReequip(Base *base, Craft *craft)
+{
+	ItemContainer back;
+	for (const auto& pair : _tripStored)
+	{
+		int n = std::min(pair.second, base->getStorageItems()->getItem(pair.first));
+		if (n > 0)
+		{
+			base->getStorageItems()->removeItem(pair.first, n);
+			back.addItem(pair.first, n);
+		}
+	}
+	reequipCraftFrom(&back, craft, nullptr, true, nullptr, _game->getLanguage());
+	for (const auto& pair : *back.getContents())
+	{
+		if (pair.first->canBeEquippedToCraftInventory())
+			craft->getItems()->addItem(pair.first, pair.second);
+		else
+			base->getStorageItems()->addItem(pair.first, pair.second);
+	}
+}
+
 void DebriefingState::recoverItems(std::vector<BattleItem*> *from, Base *base, Craft* craft)
 {
 	auto checkForRecovery = [&](BattleItem* item, const RuleItem *rule)
@@ -2421,9 +2520,9 @@ void DebriefingState::recoverItems(std::vector<BattleItem*> *from, Base *base, C
 		{
 			// It's a clip, count any rounds left.
 			if (rule->isAmmoRechargeable())
-				_rounds[rule] += rule->getClipSize(); // restore 100% of clip capacity (i.e. the clip will be recharged at the base)
+				addRounds(rule, rule->getClipSize()); // restore 100% of clip capacity (i.e. the clip will be recharged at the base)
 			else
-				_rounds[rule] += clip->getAmmoQuantity();
+				addRounds(rule, clip->getAmmoQuantity());
 		}
 		else
 		{
@@ -2450,6 +2549,7 @@ void DebriefingState::recoverItems(std::vector<BattleItem*> *from, Base *base, C
 
 	for (auto* bi : *from)
 	{
+		_tripCounting = _trip && bi->getXCOMProperty(); // chained missions: XCOM gear goes back into the craft
 		const RuleItem *rule = bi->getRules();
 		if (rule->getName() == _game->getMod()->getAlienFuelName())
 		{
@@ -2538,9 +2638,9 @@ void DebriefingState::recoverItems(std::vector<BattleItem*> *from, Base *base, C
 						if (!bi->needsAmmoForSlot(0) && rule->getClipSize() > 0)
 						{
 							if (rule->isAmmoRechargeable())
-								_rounds[rule] += rule->getClipSize(); // restore 100% of clip capacity (i.e. the clip will be recharged at the base)
+								addRounds(rule, rule->getClipSize()); // restore 100% of clip capacity (i.e. the clip will be recharged at the base)
 							else
-								_rounds[rule] += bi->getAmmoQuantity();
+								addRounds(rule, bi->getAmmoQuantity());
 							recoverWeapon = false;
 						}
 						// It's a weapon, count any rounds left in the clip.
@@ -2599,6 +2699,7 @@ void DebriefingState::recoverItems(std::vector<BattleItem*> *from, Base *base, C
 			}
 		}
 	}
+	_tripCounting = false;
 }
 
 /**

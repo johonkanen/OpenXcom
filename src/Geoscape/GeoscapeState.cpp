@@ -83,6 +83,8 @@
 #include "MultipleTargetsState.h"
 #include "ConfirmLandingState.h"
 #include "../Battlescape/FireTest.h"
+#include "../Battlescape/CannotReequipState.h"
+#include "../Battlescape/DebriefingState.h"
 #include "ItemsArrivingState.h"
 #include "CraftErrorState.h"
 #include "DogfightErrorState.h"
@@ -759,6 +761,36 @@ void GeoscapeState::init()
 /**
  * Runs the game timer and handles popups.
  */
+/**
+ * craftStaysAfterMission: a craft home from a trip of chained missions. It gets the loadout it
+ * left with back from the base stores, and the wounded go to the infirmary.
+ * @param craft The craft that just landed at its base.
+ */
+void GeoscapeState::endCraftTrip(Craft *craft)
+{
+	Base *base = craft->getBase();
+	ItemContainer *vehicles = craft->endTrip();
+	std::vector<ReequipStat> missing;
+	DebriefingState::reequipCraftFrom(base->getStorageItems(), craft, vehicles, true, &missing, _game->getLanguage());
+	delete vehicles;
+	for (auto* soldier : *base->getSoldiers())
+	{
+		if (soldier->getCraft() != craft) continue;
+		if (_game->getMod()->getReplenishHealthAfterMission())
+		{
+			soldier->setHealthMissing(0); // carried between the chained missions only; the wound recovery days stay
+		}
+		if (soldier->isWounded())
+		{
+			soldier->setCraftAndMoveEquipment(nullptr, base, false);
+		}
+	}
+	if (!missing.empty())
+	{
+		popup(new CannotReequipState(missing, base));
+	}
+}
+
 void GeoscapeState::think()
 {
 	State::think();
@@ -1238,6 +1270,10 @@ void GeoscapeState::time5Seconds()
 				if (returnedToBase)
 				{
 					_game->getSavedGame()->stopHuntingXcomCraft(xcraft); // hiding in the base is good enough, obviously
+					if (xcraft->isOnTrip())
+					{
+						endCraftTrip(xcraft);
+					}
 				}
 			}
 
@@ -2630,7 +2666,10 @@ void GeoscapeState::time1Day()
 		std::vector<Soldier *> trainingFinishedList;
 		for (auto* soldier : *xbase->getSoldiers())
 		{
-			soldier->replenishStats(recovery);
+			if (!soldier->getCraft() || !soldier->getCraft()->isOnTrip()) // craftStaysAfterMission: no healing until the craft is home
+			{
+				soldier->replenishStats(recovery);
+			}
 
 			if (soldier->isInTraining())
 			{

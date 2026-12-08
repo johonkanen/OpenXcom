@@ -112,7 +112,7 @@ en-GB:
   STR_CRAFTLAUNCHALWAYS: "Force craft launch"
   STR_CRAFTLAUNCHALWAYS_DESC: "Craft can be launched even when they aren't ready, overriding the need for maintenance."
   STR_CRAFTSTAYSAFTERMISSION: "Craft stays after ground missions"
-  STR_CRAFTSTAYSAFTERMISSION_DESC: "After a ground mission the craft hovers over the site instead of flying home, so it can attack again or fly on to the next target. A craft already heading home can be redirected too. A landed UFO you retreat from no longer takes off at once: it leaves when its landing time is up. Wounded soldiers still go home, and the craft flies home if nobody fit to fight is left aboard."
+  STR_CRAFTSTAYSAFTERMISSION_DESC: "After a won ground mission the craft hovers over the site instead of flying home, so it can fly on to the next target. A retreat sends it home. Until it is home, wounded soldiers stay aboard and fight with the health they have left, wounds do not heal, and the craft is not restocked: it carries on with the gear that came back."
   STR_CUSTOMINITIALBASE: "Custom initial base"
   STR_CUSTOMINITIALBASE_DESC: "When starting a new game, you can manually place your starting facilities instead of using the default layout."
   STR_GLOBESEASONS: "Realistic globe lighting"
