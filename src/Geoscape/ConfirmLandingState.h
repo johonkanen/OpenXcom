@@ -52,6 +52,8 @@ public:
 	~ConfirmLandingState();
 	/// initialize the state, make a sanity check.
 	void init() override;
+	/// Test branch: lets an automated test answer the landing question.
+	void think() override;
 	/// Handler for clicking the Yes button.
 	void btnYesClick(Action *action);
 	/// Handler for clicking the No button.

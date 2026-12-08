@@ -13,9 +13,9 @@
 #                                 CASE = TERRAIN or TERRAIN:UFO or TERRAIN:none:MISSION;
 #                                 SUPPORT_SEEDS (default 5) maps per case
 #
-# Both modes also run the craftStaysAfterMission checks (assault_*.jsonl): retreat from a landed UFO,
-# then the craft hovers there and can land again (stay), flies home with only wounded aboard (wounded)
-# or flies home as in stock with the option off (stock).
+# Both modes also run the craftStaysAfterMission checks (assault_*.jsonl, chained ground missions): after a win
+# the craft hovers with its wounded and the gear that came back, flies on to a second UFO and is restocked at
+# home (win); a retreat sends it home (abort); with the option off it is stock (stock).
 # "overhaul" turns on Fire_Overhaul and Building_Collapse; "stock" leaves both off.
 # Output per mode in testenv/user-<mode>/: firetest.jsonl (checks), show.jsonl (scene
 # trace + firewall check), show_00_scene.png / show_99_turn2.png (screenshots).
@@ -105,7 +105,7 @@ EOF
     run -fireBreach 1 -fireTest "$U/breach.jsonl"
     outs=("$U/firetest.jsonl" "$U/show.jsonl" "$U/pump.jsonl" "$U/collapse.jsonl" "$U/collapse_forest.jsonl" "$U/collapse_jungle.jsonl" "$U/breach.jsonl")
     # craftStaysAfterMission (a game option, not a mod): retreat from a landed UFO, check the craft on the geoscape
-    for v in stay wounded stock returning; do
+    for v in win abort stock; do
       run -fireAssault $v -fireTest "$U/assault_$v.jsonl"
       outs+=("$U/assault_$v.jsonl")
     done
