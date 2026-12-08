@@ -145,9 +145,20 @@ ConfirmLandingState::~ConfirmLandingState()
 /*
  * Make sure we aren't returning to base.
  */
+/**
+ * Test branch: lets an automated test answer the landing question.
+ */
+void ConfirmLandingState::think()
+{
+	State::think();
+	FireTest::landingOffered(_game, _craft);
+}
+
+/**
+ *
+ */
 void ConfirmLandingState::init()
 {
-	FireTest::landingOffered(_game, _craft);
 	State::init();
 	Base* b = dynamic_cast<Base*>(_craft->getDestination());
 	if (b == _craft->getBase())
