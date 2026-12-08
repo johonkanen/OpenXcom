@@ -17,7 +17,6 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "Craft.h"
-#include "../Engine/Options.h"
 #include <algorithm>
 #include "../fmath.h"
 #include "../Engine/Language.h"
@@ -104,6 +103,8 @@ Craft::~Craft()
 	delete _items;
 	delete _tempSoldierItems;
 	delete _tempExtraItems;
+	delete _tripItems;
+	delete _tripVehicles;
 	for (auto* vehicle : _vehicles)
 	{
 		delete vehicle;
@@ -195,6 +196,13 @@ void Craft::load(const YAML::YamlNodeReader& node, const ScriptGlobal *shared, c
 	reader.tryRead("status", _status);
 	reader.tryRead("lowFuel", _lowFuel);
 	reader.tryRead("mission", _mission);
+	if (const auto& tripReader = reader["tripItems"])
+	{
+		_tripItems = new ItemContainer();
+		_tripItems->load(tripReader, mod);
+		_tripVehicles = new ItemContainer();
+		_tripVehicles->load(reader["tripVehicles"], mod);
+	}
 	reader.tryRead("interceptionOrder", _interceptionOrder);
 	if (const auto& dest = reader["dest"])
 	{
@@ -366,6 +374,11 @@ void Craft::save(YAML::YamlNodeWriter writer, const ScriptGlobal *shared) const
 		writer.write("lowFuel", _lowFuel);
 	if (_mission)
 		writer.write("mission", _mission);
+	if (_tripItems)
+	{
+		_tripItems->save(writer["tripItems"]);
+		_tripVehicles->save(writer["tripVehicles"]);
+	}
 	if (_inBattlescape)
 		writer.write("inBattlescape", _inBattlescape);
 	if (_interceptionOrder != 0)
@@ -522,10 +535,6 @@ std::string Craft::getAltitude() const
  */
 void Craft::setDestination(Target *dest)
 {
-	if (_mission && dest != (Target*)_base && Options::craftStaysAfterMission)
-	{
-		_mission = false; // a craft heading home after a mission was sent somewhere else
-	}
 	if (_status != "STR_OUT")
 	{
 		_takeoff = 60;
@@ -950,6 +959,58 @@ void Craft::setLowFuel(bool low)
  * and is forced to return to base.
  * @return True if it's returning, false otherwise.
  */
+/**
+ * craftStaysAfterMission: starts a trip of chained missions, remembering the current
+ * items and vehicles as the loadout to give back when the craft is home again.
+ */
+void Craft::startTrip()
+{
+	if (_tripItems) return;
+	_tripItems = new ItemContainer();
+	_tripVehicles = new ItemContainer();
+	for (const auto& pair : *_items->getContents())
+	{
+		_tripItems->addItem(pair.first, pair.second);
+	}
+	for (auto* vehicle : _vehicles)
+	{
+		_tripVehicles->addItem(vehicle->getRules());
+	}
+}
+
+/**
+ * craftStaysAfterMission: ends a trip at home. What is left aboard (items, vehicles and their
+ * ammo) goes to the base stores and the craft's item list becomes the trip loadout again,
+ * ready to be re-equipped from the stores.
+ * @return The vehicles the craft left with (caller deletes), or null when not on a trip.
+ */
+ItemContainer *Craft::endTrip()
+{
+	if (!_tripItems) return nullptr;
+	ItemContainer *stores = _base->getStorageItems();
+	for (const auto& pair : *_items->getContents())
+	{
+		stores->addItem(pair.first, pair.second);
+	}
+	for (auto* vehicle : _vehicles)
+	{
+		const RuleItem *tank = vehicle->getRules();
+		stores->addItem(tank);
+		if (tank->getVehicleClipAmmo())
+		{
+			stores->addItem(tank->getVehicleClipAmmo(), tank->getVehicleClipsLoaded());
+		}
+		delete vehicle;
+	}
+	_vehicles.clear();
+	delete _items;
+	_items = _tripItems;
+	_tripItems = nullptr;
+	ItemContainer *vehicles = _tripVehicles;
+	_tripVehicles = nullptr;
+	return vehicles;
+}
+
 bool Craft::getMissionComplete() const
 {
 	return _mission;

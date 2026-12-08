@@ -86,6 +86,8 @@ public:
 	void init() override;
 	/// Runs the timer.
 	void think() override;
+	/// craftStaysAfterMission: re-equips a craft home from a trip of chained missions.
+	void endCraftTrip(Craft *craft);
 	/// Displays the game time/date. (+Funds)
 	void timeDisplay();
 	/// Advances the game timer.

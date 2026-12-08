@@ -17,6 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "BattleUnit.h"
+#include "Craft.h"
 #include "BattleItem.h"
 #include <sstream>
 #include <algorithm>
@@ -247,7 +248,11 @@ void BattleUnit::updateArmorFromSoldier(const Mod *mod, Soldier *soldier, const 
 			if (soldier->isWounded())
 			{
 				_morale = 75;
-				_health = std::max(1, _health - soldier->getWoundRecoveryInt());
+				// craftStaysAfterMission: on a trip of chained missions the health lost is carried exactly (healthMissing) instead
+				if (!soldier->getCraft() || !soldier->getCraft()->isOnTrip())
+				{
+					_health = std::max(1, _health - soldier->getWoundRecoveryInt());
+				}
 			}
 		}
 	}
