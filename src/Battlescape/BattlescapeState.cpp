@@ -1278,6 +1278,13 @@ void BattlescapeState::btnCenterClick(Action *)
  */
 void BattlescapeState::btnNextSoldierClick(Action *action)
 {
+	if (Options::battleShiftPrevUnit && _game->isShiftPressed(true) && allowButtons())
+	{
+		// battleShiftPrevUnit: shift + next unit cycles backwards (and centers like next unit does)
+		selectPreviousPlayerUnit(true, false, false, true);
+		_map->refreshSelectorPosition();
+		return;
+	}
 	if (_game->isRightClick(action, true))
 	{
 		btnPrevSoldierClick(action);
@@ -1387,14 +1394,15 @@ void BattlescapeState::selectNextPlayerUnit(bool checkReselect, bool setReselect
  * @param checkReselect When true, don't select a unit that has been previously flagged.
  * @param setReselect When true, flag the current unit first.
  * @param checkInventory When true, don't select a unit that has no inventory.
+ * @param alwaysCenter When true, center on the unit even with shift held (battleShiftPrevUnit).
  */
-void BattlescapeState::selectPreviousPlayerUnit(bool checkReselect, bool setReselect, bool checkInventory)
+void BattlescapeState::selectPreviousPlayerUnit(bool checkReselect, bool setReselect, bool checkInventory, bool alwaysCenter)
 {
 	if (allowButtons())
 	{
 		BattleUnit *unit = _save->selectPreviousPlayerUnit(checkReselect, setReselect, checkInventory);
 		updateSoldierInfo();
-		if (unit && !_game->isShiftPressed(true)) _map->getCamera()->centerOnPosition(unit->getPosition());
+		if (unit && (alwaysCenter || !_game->isShiftPressed(true))) _map->getCamera()->centerOnPosition(unit->getPosition());
 		_battleGame->cancelAllActions();
 		_battleGame->getCurrentAction()->actor = unit;
 		_battleGame->setupCursor();
