@@ -111,6 +111,8 @@ en-US:
   STR_CANTRANSFERCRAFTSWHILEAIRBORNE_DESC: "Craft currently in-flight can be transferred."
   STR_CRAFTLAUNCHALWAYS: "Force craft launch"
   STR_CRAFTLAUNCHALWAYS_DESC: "Craft can be launched even when they aren't ready, overriding the need for maintenance."
+  STR_BATTLESHIFTPREVUNIT: "Shift + next unit selects previous"
+  STR_BATTLESHIFTPREVUNIT_DESC: "Holding Shift while pressing the Next Unit button or key cycles through the soldiers backwards. Off: Shift selects the next unit without moving the camera."
   STR_CRAFTSTAYSAFTERMISSION: "Craft stays after ground missions"
   STR_CRAFTSTAYSAFTERMISSION_DESC: "After a won ground mission the craft hovers over the site instead of flying home, so it can fly on to the next target. A retreat sends it home. Until it is home, wounded soldiers stay aboard and fight with the health they have left, wounds do not heal, and the craft is not restocked: it carries on with the gear that came back."
   STR_CUSTOMINITIALBASE: "Custom initial base"
