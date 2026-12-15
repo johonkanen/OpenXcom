@@ -796,7 +796,7 @@ void GeoscapeState::endCraftTrip(Craft *craft)
 void GeoscapeState::think()
 {
 	State::think();
-	FireTest::geoThink(_game);
+	FireTest::geoThink(_game, this);
 
 	_zoomInEffectTimer->think(this, 0);
 	_zoomOutEffectTimer->think(this, 0);

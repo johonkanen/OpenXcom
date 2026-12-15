@@ -40,6 +40,7 @@ public:
 	enum Mode { BEGIN, WARNING, FALLEN };
 private:
 	Mode _mode;
+	int _days;
 	Window *_window;
 	Text *_txtTitle, *_txtMessage;
 	TextButton *_btnOk;
@@ -49,6 +50,8 @@ public:
 	~ExodusState() = default;
 	/// BEGIN: moves everyone to the new world and asks where to build the base; FALLEN: the game is lost.
 	void btnOkClick(Action *action);
+	/// fire-tests harness: a test sees the popup and closes it.
+	void think() override;
 	/// Days Earth would hold out if the exodus started now: earthDays scaled by the countries still on
 	/// X-COM's side, at least earthDaysMin.
 	static int earthDays(const SavedGame *save, const RuleExodus *exodus);

@@ -76,6 +76,16 @@
 #include "TileEngine.h"
 #include "../Geoscape/GeoscapeState.h"
 #include "../Savegame/AlienMission.h"
+#include "../Geoscape/ExodusState.h"
+#include "../Geoscape/Globe.h"
+#include "../Mod/RuleExodus.h"
+#include "../Mod/RuleGlobe.h"
+#include "../Mod/RuleRegion.h"
+#include "../Mod/RuleCountry.h"
+#include "../Savegame/Region.h"
+#include "../Savegame/Country.h"
+#include "../Savegame/ResearchProject.h"
+#include "../Engine/Palette.h"
 #include "../Savegame/Region.h"
 #include "../Savegame/GameTime.h"
 #include "../Mod/RuleRegion.h"
@@ -100,7 +110,7 @@ Uint32 nowMs()
 	return (Uint32)duration_cast<milliseconds>(steady_clock::now() - start).count();
 }
 
-enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, PumpWait, Look, AssaultBattle, AssaultGeo, AssaultLand, AssaultHome, MarsBattle, MarsGeo, Done };
+enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, PumpWait, Look, AssaultBattle, AssaultGeo, AssaultLand, AssaultHome, MarsBattle, MarsGeo, MarsShot, MarsWait, Done };
 
 struct Runner
 {
@@ -125,6 +135,11 @@ struct Runner
 	std::string marsStep;      // which Mars battle is running: ruins, pyramid
 	bool marsVaultSeen = false;
 	GeoscapeState *marsGeo = nullptr; // the geoscape under the Mars battles
+	int marsFrames = 0;
+	bool marsGeoCenter = false;
+	int marsExodusPopups = 0;
+	struct { int soldiers = 0, crafts = 0, scientists = 0, engineers = 0, days = 0; size_t polygons = 0, bases = 0; int64_t funding = 0;
+		std::map<std::string, int> items; } beforeExodus;
 	Craft *assaultCraft = nullptr;
 	int assaultUfoId = 0, assaultUfo2Id = 0, assaultFrames = 0;
 	std::map<std::string, int> assaultCraftBefore; // craft items before the battle
@@ -2051,9 +2066,22 @@ Ufo *assaultUfo(SavedGame *save, int id)
 }
 
 void marsGeoThink(Game *game);
+void marsAfterExodus(Game *game);
 
-void geoThink(Game *game)
+void geoThink(Game *game, GeoscapeState *gs)
 {
+	if (runner.mars) runner.marsGeo = gs;
+	if (runner.phase == Phase::MarsShot)
+	{
+		if (runner.marsGeoCenter)
+		{
+			runner.marsGeoCenter = false;
+			Base *mars = game->getSavedGame()->getBases()->front();
+			gs->getGlobe()->center(mars->getLongitude(), mars->getLatitude());
+		}
+		if (++runner.marsFrames == 30) marsAfterExodus(game);
+		return;
+	}
 	if (runner.phase == Phase::MarsGeo)
 	{
 		marsGeoThink(game);
@@ -2557,11 +2585,144 @@ void startMars(Game *game)
 
 	research(game, "STR_THE_MARTIAN_SOLUTION");
 	missions = marsMonth(game, gs, added);
+	report("mars_nothing_before_exodus", added.empty() && !mod->isOnExodusWorld(), "The Martian Solution, no exodus yet: Martian missions" + missions
+		+ "; " + std::to_string(added.size()) + " Martian site(s)");
+
+	// a second Earth base (UFO's starting base again), and research under way in the first: the exodus merges and cancels
+	Base *second = new Base(mod);
+	second->load(YAML::YamlRootNodeReader(mod->getStartingBase(DIFF_BEGINNER), "(second test base)"), save, true);
+	second->setName("Second");
+	second->setLongitude(10 * D);
+	second->setLatitude(45 * -D);
+	for (auto *c : *second->getCrafts()) { c->setLongitude(second->getLongitude()); c->setLatitude(second->getLatitude()); }
+	second->calculateServices(save);
+	save->getBases()->push_back(second);
+	ResearchProject *project = new ResearchProject(mod->getResearch("STR_LASER_WEAPONS", true), 100);
+	project->setAssigned(4);
+	base->setScientists(base->getScientists() - 4);
+	base->addResearch(project);
+	int soldiers = 0, crafts = 0, scientists = 0, engineers = 0;
+	std::map<std::string, int> items;
+	for (auto *b : *save->getBases())
+	{
+		soldiers += b->getSoldiers()->size();
+		crafts += b->getCrafts()->size();
+		scientists += b->getTotalScientists();
+		engineers += b->getTotalEngineers();
+		for (const auto &it : itemCounts(b->getStorageItems())) items[it.first] += it.second;
+	}
+	const int64_t funding = save->getCountryFunding();
+	const size_t earthPolygons = mod->getGlobe()->getPolygons()->size();
+	const size_t bases = save->getBases()->size();
+
+	runner.beforeExodus.soldiers = soldiers;
+	runner.beforeExodus.crafts = crafts;
+	runner.beforeExodus.scientists = scientists;
+	runner.beforeExodus.engineers = engineers;
+	runner.beforeExodus.items = items;
+	runner.beforeExodus.funding = funding;
+	runner.beforeExodus.polygons = earthPolygons;
+	runner.beforeExodus.bases = bases;
+	research(game, "STR_MARS_EXODUS");
+	runner.beforeExodus.days = ExodusState::earthDays(save, mod->getExodus());
+	runner.phase = Phase::MarsWait;
+	gs->time1Day(); // the day ends: the geoscape offers the exodus (exodusShown, BEGIN)
+}
+
+/// The exodus was launched from its popup: everything is on Mars, the base waits for its site.
+void marsExodusDone(Game *game, int offeredDays)
+{
+	Mod *mod = game->getMod();
+	SavedGame *save = game->getSavedGame();
+	const double D = M_PI / 180;
+	const auto &b = runner.beforeExodus;
+	const int soldiers = b.soldiers, crafts = b.crafts, scientists = b.scientists, engineers = b.engineers, expectDays = b.days;
+	const auto &items = b.items;
+	const int64_t funding = b.funding;
+	const size_t earthPolygons = b.polygons, bases = b.bases;
+	report("mars_exodus_offered", offeredDays == expectDays, "the exodus research done, the day ends: the exodus popup offers it, Earth holding "
+		+ std::to_string(offeredDays) + " days");
+	Base *mars = save->getBases()->front();
+	auto marsItems = itemCounts(mars->getStorageItems());
+	report("mars_exodus_moves_everyone", save->getBases()->size() == 1 && save->getBases()->front() == mars
+		&& (int)mars->getSoldiers()->size() == soldiers && (int)mars->getCrafts()->size() == crafts
+		&& mars->getScientists() == scientists && mars->getTotalScientists() == scientists && mars->getTotalEngineers() == engineers
+		&& mars->getResearch().empty() && marsItems == items && runner.assaultCraft->getBase() == mars,
+		std::to_string(bases) + " Earth bases -> " + std::to_string(save->getBases()->size()) + "; soldiers " + std::to_string(soldiers) + " -> "
+		+ std::to_string(mars->getSoldiers()->size()) + ", crafts " + std::to_string(crafts) + " -> " + std::to_string(mars->getCrafts()->size())
+		+ ", scientists " + std::to_string(scientists) + " -> " + std::to_string(mars->getScientists()) + " (free: the laser research was cancelled), engineers "
+		+ std::to_string(engineers) + " -> " + std::to_string(mars->getTotalEngineers()) + "; stores vs both Earth bases':" + diffCounts(items, marsItems));
+
+	std::ostringstream w;
+	bool regionsOk = !save->getRegions()->empty(), countriesOk = !save->getCountries()->empty();
+	for (auto *r : *save->getRegions()) regionsOk &= r->getRules()->isOnMars();
+	for (auto *c : *save->getCountries()) countriesOk &= c->getRules()->isOnMars();
+	RuleGlobe *globe = mod->getGlobe();
+	SurfaceSet *tex = mod->getSurfaceSet(globe->getTextureSet(), false);
+	const SDL_Color *band = mod->getPalette("PAL_GEOSCAPE")->getColors(mod->getExodus()->getGeoscapeBand() * 16);
+	const auto &want = mod->getExodus()->getGeoscapeColors().front();
+	w << save->getRegions()->size() << " regions (all Mars " << regionsOk << "), " << save->getCountries()->size() << " countries (all Mars " << countriesOk
+		<< ") paying " << save->getCountryFunding() << " (Earth paid " << funding << "); map " << earthPolygons << " -> " << globe->getPolygons()->size()
+		<< " polygons, textures " << globe->getTextureSet() << " (" << (tex ? (int)tex->getTotalFrames() : -1) << " frames); palette band "
+		<< mod->getExodus()->getGeoscapeBand() << " starts (" << (int)band[0].r << "," << (int)band[0].g << "," << (int)band[0].b << ")";
+	report("mars_exodus_world", mod->isOnExodusWorld() && save->isOnExodusWorld() && regionsOk && countriesOk
+		&& std::llabs(save->getCountryFunding() - funding) < 1000 * (int64_t)save->getCountries()->size() && globe->getPolygons()->size() > 1000
+		&& tex && tex->getTotalFrames() == 21 && band[0].r == want[0] && band[0].g == want[1] && band[0].b == want[2]
+		&& save->getUfos()->empty() && save->getAlienMissions().empty(), w.str());
+	report("mars_exodus_deadline", expectDays == mod->getExodus()->getEarthDays() && save->getEarthFallsDay() == save->getDaysPassed() + expectDays,
+		"every country still with X-COM: Earth holds " + std::to_string(expectDays) + " days (earthDays " + std::to_string(mod->getExodus()->getEarthDays())
+		+ "), falls on day " + std::to_string(save->getEarthFallsDay()) + " (today " + std::to_string(save->getDaysPassed()) + ")");
+
+	// placed as the player would: by Olympus Mons
+	mars->setName("Olympus");
+	mars->setLongitude(226.2 * D);
+	mars->setLatitude(-18.6 * D);
+	for (auto *c : *mars->getCrafts()) { c->setLongitude(mars->getLongitude()); c->setLatitude(mars->getLatitude()); }
+	mars->calculateServices(save);
+	const std::string region = save->locateRegion(*mars) ? save->locateRegion(*mars)->getRules()->getType() : "none";
+
+	// save and load
+	save->save("mars_exodus_test.sav", mod);
+	SavedGame check;
+	check.load("mars_exodus_test.sav", mod, game->getLanguage());
+	report("mars_exodus_save", check.isOnExodusWorld() && check.getEarthFallsDay() == save->getEarthFallsDay() && mod->isOnExodusWorld()
+		&& check.getRegions()->size() == save->getRegions()->size() && check.getBases()->size() == 1
+		&& check.getBases()->front()->getSoldiers()->size() == mars->getSoldiers()->size(),
+		std::string("reloaded: on Mars ") + (check.isOnExodusWorld() ? "yes" : "no") + ", Earth falls on day " + std::to_string(check.getEarthFallsDay())
+		+ ", " + std::to_string(check.getRegions()->size()) + " regions, base in " + region);
+
+	// the geoscape on Mars (made by the popup's button): a screenshot once it has drawn
+	runner.marsGeoCenter = true;
+	runner.marsFrames = 0;
+	runner.phase = Phase::MarsShot;
+}
+
+void marsAfterExodus(Game *game)
+{
+	SavedGame *save = game->getSavedGame();
+	GeoscapeState *gs = runner.marsGeo;
+	std::string file = outDir() + "mars_globe.png";
+	game->getScreen()->screenshot(file);
+	runner.out << "{\"screenshot\":\"" << jsonEscape(file) << "\"}" << std::endl;
+
+	std::vector<MissionSite*> added;
+	std::string missions = marsMonth(game, gs, added);
 	MissionSite *ruins = added.size() == 1 ? added.front() : nullptr;
 	const std::string rd = ruins ? ruins->getDeployment()->getType() : "";
+	Region *where = ruins ? save->locateRegion(*ruins) : nullptr;
+	bool patrols = false, terror = false;
+	for (auto *mission : save->getAlienMissions())
+	{
+		const RuleRegion *r = game->getMod()->getRegion(mission->getRegion(), false);
+		if (mission->getRules().getType() == "STR_ALIEN_RESEARCH") patrols |= r && r->isOnMars();
+		if (mission->getRules().getType() == "STR_ALIEN_TERROR") terror = true;
+	}
 	report("mars_ruins_spawn", ruins && (rd == "STR_MARS_RUINS_MU" || rd == "STR_MARS_RUINS_ATLAN") && !ruins->getCity().empty()
+		&& where && where->getRules()->isOnMars()
 		&& ruins->getSecondsRemaining() >= 240 * 3600 && ruins->getSecondsRemaining() <= 336 * 3600 && !ruins->getAlienRace().empty(),
-		"after The Martian Solution: missions" + missions + "; " + std::to_string(added.size()) + " new site(s)" + (ruins ? ": " + siteText(ruins) : ""));
+		"on Mars: missions" + missions + "; " + std::to_string(added.size()) + " new site(s)" + (ruins ? ": " + siteText(ruins) : "")
+		+ (where ? " in " + where->getRules()->getType() : ""));
+	report("mars_missions_on_mars", patrols && !terror, std::string("UFO patrols over Mars ") + (patrols ? "yes" : "no") + ", terror on Earth " + (terror ? "yes" : "no"));
 
 	// the ruins battle: the debriefing must hand over a glyph tablet
 	if (!ruins)
@@ -2630,6 +2791,29 @@ void marsGeoThink(Game *game)
 	std::string missions = marsMonth(game, gs, added);
 	report("mars_ruins_stop_after_key", added.empty(), "after the keystone and the shield key: " + std::to_string(added.size())
 		+ " new Martian site(s) (" + std::to_string(before) + " old ones still listed)");
+	// Earth's countdown: 30 days left warns (exodusShown takes it from there)
+	save->setEarthFallsDay(save->getDaysPassed() + 31);
+	runner.phase = Phase::Done;
+	gs->time1Day();
+}
+
+void exodusShown(Game *game, int mode, int days)
+{
+	if (!runner.mars) return;
+	SavedGame *save = game->getSavedGame();
+	if (mode == ExodusState::BEGIN)
+	{
+		marsExodusDone(game, days);
+		return;
+	}
+	if (++runner.marsExodusPopups == 1)
+	{
+		report("mars_earth_warning", mode == ExodusState::WARNING && days == 30, "a day passes with 31 days left: popup mode " + std::to_string(mode) + ", " + std::to_string(days) + " days");
+		save->setEarthFallsDay(save->getDaysPassed() + 1);
+		runner.marsGeo->time1Day();
+		return;
+	}
+	report("mars_earth_falls", mode == ExodusState::FALLEN, "the last day passes: popup mode " + std::to_string(mode) + " (2 = Earth has fallen, the game is lost)");
 	finishAssault(game);
 }
 
