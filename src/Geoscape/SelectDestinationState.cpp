@@ -130,6 +130,7 @@ SelectDestinationState::SelectDestinationState(std::vector<Craft*> crafts, Globe
 	_txtTitle->setWordWrap(true);
 
 	if (_crafts.size() != 1 ||
+		_game->getSavedGame()->isOnExodusWorld() || // fire-improvements exodus: on the exodus world the final mission is a place on the map
 		_crafts.front()->getFuelPercentage() < 100 ||
 		!_crafts.front()->getRules()->getSpacecraft() ||
 		(_game->getMod()->getFinalResearch() && // if not Research specified then we look only on `getSpacecraft`
