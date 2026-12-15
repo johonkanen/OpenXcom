@@ -335,7 +335,8 @@ Globe::Globe(Game* game, int cenX, int cenY, int width, int height, int x, int y
 																					_isMouseScrolling(false), _isMouseScrolled(false), _xBeforeMouseScrolling(0), _yBeforeMouseScrolling(0), _lonBeforeMouseScrolling(0.0), _latBeforeMouseScrolling(0.0), _mouseScrollingStartTime(0), _totalMouseMoveX(0), _totalMouseMoveY(0), _mouseMovedOverThreshold(false)
 {
 	_rules = game->getMod()->getGlobe();
-	_texture = new SurfaceSet(*_game->getMod()->getSurfaceSet("TEXTURE.DAT"));
+	_rules->applyColors(); // the exodus world has colours of its own
+	_texture = new SurfaceSet(*_game->getMod()->getSurfaceSet(_rules->getTextureSet()));
 	_markerSet = _game->getMod()->getSurfaceSet("GlobeMarkers");
 
 	_countries = new Surface(width, height, x, y);

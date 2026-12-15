@@ -19,6 +19,8 @@
  */
 #include <list>
 #include <string>
+#include <map>
+#include <SDL_types.h>
 #include "../Engine/Yaml.h"
 
 namespace OpenXcom
@@ -40,6 +42,11 @@ private:
 	std::list<Polygon*> _polygons;
 	std::list<Polyline*> _polylines;
 	std::map<int, Texture*> _textures;
+	// map colours (Globe's statics): kept per globe, so a second globe (the exodus world) can have its own
+	Uint8 _countryColor, _cityColor, _baseColor, _lineColor, _oceanColor;
+	bool _oceanShading;
+	bool _applyColors = true; // the main globe sets Globe's colours as it loads (stock behaviour)
+	std::string _textureSet = "TEXTURE.DAT";
 public:
 	/// Creates a blank globe ruleset.
 	RuleGlobe();
@@ -57,6 +64,13 @@ public:
 	Texture *getTexture(int id) const;
 	/// Gets all the terrains for a specific deployment.
 	std::vector<std::string> getTerrains(const std::string &deployment) const;
+
+	/// Exodus world: its colours are only applied when its map is shown.
+	void setSecondary() { _applyColors = false; }
+	/// Sets Globe's colours to this globe's.
+	void applyColors() const;
+	/// Surface set holding this globe's textures (TEXTURE.DAT for the main globe).
+	const std::string &getTextureSet() const { return _textureSet; }
 
 	/// Raw data.
 	const std::map<int, Texture*> &getTexturesRaw() const { return _textures; }

@@ -110,6 +110,7 @@ void RuleRegion::load(const YAML::YamlNodeReader& reader, Mod* mod)
 		_missionWeights.load(weights);
 	}
 	reader.tryRead("regionWeight", _regionWeight);
+	reader.tryRead("onMars", _onMars);
 	reader.tryRead("missionRegion", _missionRegion);
 
 	mod->loadBaseFunction(_type, _provideBaseFunc, reader["provideBaseFunc"]);

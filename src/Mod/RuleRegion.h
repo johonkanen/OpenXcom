@@ -89,7 +89,10 @@ private:
 	std::string _missionRegion;
 	RuleBaseFacilityFunctions _provideBaseFunc = 0;
 	RuleBaseFacilityFunctions _forbiddenBaseFunc = 0;
+	bool _onMars = false; // exodus world (see RuleExodus): not in a new game, replaces the others at the exodus
 public:
+	/// Is this region on the exodus world (Mars) rather than Earth?
+	bool isOnMars() const { return _onMars; }
 	/// Creates a blank region ruleset.
 	RuleRegion(const std::string &type);
 	/// Cleans up the region ruleset.

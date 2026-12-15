@@ -91,6 +91,7 @@ class RuleCommendations;
 class StatString;
 class RuleInterface;
 class RuleGlobe;
+class RuleExodus;
 class RuleConverter;
 class SoundDefinition;
 class MapScript;
@@ -218,6 +219,9 @@ private:
 	std::map<std::string, RuleMusic *> _musicDefs;
 
 	RuleGlobe *_globe;
+	RuleExodus *_exodus = nullptr; // fire-improvements: the exodus to a second world, if a mod defines one
+	mutable bool _onExodusWorld = false; // the loaded game is on the exodus world: getGlobe() returns its map
+	mutable std::vector<SDL_Color> _earthGeoscapeBand; // the geoscape palette band the exodus world recolours, as it was
 	RuleConverter *_converter;
 	ModScriptGlobal *_scriptGlobal;
 
@@ -1131,6 +1135,11 @@ public:
 	RuleInterface *getInterface(const std::string &id, bool error = true) const;
 	/// Gets the ruleset for the globe.
 	RuleGlobe *getGlobe() const;
+	/// The exodus to a second world (Mars), or nullptr: stock games have none.
+	const RuleExodus *getExodus() const { return _exodus; }
+	/// Shows the exodus world's map (true) or Earth's: set by the game being played (new, loaded, exodus).
+	void setOnExodusWorld(bool onExodusWorld) const;
+	bool isOnExodusWorld() const { return _onExodusWorld; }
 	/// Gets the ruleset for the converter.
 	RuleConverter *getConverter() const;
 	/// Gets the list of selective files for insertion into our cat files.

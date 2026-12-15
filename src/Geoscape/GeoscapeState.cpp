@@ -117,6 +117,8 @@
 #include "../Savegame/AlienMission.h"
 #include "../Savegame/GeoscapeEvent.h"
 #include "GeoscapeEventState.h"
+#include "ExodusState.h"
+#include "../Mod/RuleExodus.h"
 #include "../Savegame/SavedBattleGame.h"
 #include "../Battlescape/BattlescapeGenerator.h"
 #include "../Battlescape/BriefingState.h"
@@ -2892,6 +2894,32 @@ void GeoscapeState::time1Day()
 			popup(new CraftErrorState(this, msg, false));
 		}
 	}
+
+	// fire-improvements exodus: the research that starts it, then Earth's countdown
+	if (const RuleExodus *exodus = mod->getExodus())
+	{
+		SavedGame *save = _game->getSavedGame();
+		if (!save->isOnExodusWorld())
+		{
+			if (!_exodusOffered && !exodus->getResearch().empty() && save->isResearched(mod->getResearch(exodus->getResearch(), true)))
+			{
+				_exodusOffered = true;
+				popup(new ExodusState(ExodusState::BEGIN, ExodusState::earthDays(save, exodus)));
+			}
+		}
+		else if (save->getEarthFallsDay() >= 0 && save->getEnding() == END_NONE)
+		{
+			const int left = save->getEarthFallsDay() - save->getDaysPassed();
+			if (left <= 0)
+			{
+				popup(new ExodusState(ExodusState::FALLEN, 0));
+			}
+			else if (left == 30 || left == 7)
+			{
+				popup(new ExodusState(ExodusState::WARNING, left));
+			}
+		}
+	}
 }
 
 /**
@@ -4375,6 +4403,8 @@ bool GeoscapeState::processCommand(RuleMissionScript *command)
 		{
 			// we'll use the regions listed in the command, if any, otherwise check all the regions in the ruleset looking for matches
 			std::vector<std::string> regions = (command->hasRegionWeights()) ? command->getRegions(month) : mod->getRegionsList();
+			// fire-improvements exodus: only the regions of the world being played (Earth or the exodus world)
+			Collections::removeIf(regions, (int)regions.size(), [&](const std::string &r) { const RuleRegion *rr = mod->getRegion(r); return rr && rr->isOnMars() != save->isOnExodusWorld(); });
 			missionRules = mod->getAlienMission(missionType, true);
 			targetZoneNumber = missionRules->getSpawnZone();
 
@@ -4654,6 +4684,10 @@ bool GeoscapeState::processCommand(RuleMissionScript *command)
 	if (mod->getRegion(targetRegion) == 0)
 	{
 		throw Exception("Error processing mission script named: " + command->getType() + ", region named: " + targetRegion + " is not defined");
+	}
+	if (mod->getRegion(targetRegion)->isOnMars() != save->isOnExodusWorld())
+	{
+		return false; // fire-improvements exodus: a region of the other world (Earth or the exodus world)
 	}
 
 	if (missionType.empty()) // ie: not a terror mission, not targetting a base, or otherwise not already chosen

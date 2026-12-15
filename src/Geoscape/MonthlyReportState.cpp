@@ -17,6 +17,7 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "MonthlyReportState.h"
+#include <algorithm>
 #include <climits>
 #include <sstream>
 #include "../Engine/Game.h"
@@ -281,6 +282,12 @@ MonthlyReportState::MonthlyReportState(Globe *globe) : _gameOver(0), _ratingTota
 	ss5 << countryList(_sadList, "STR_COUNTRY_IS_UNHAPPY_WITH_YOUR_ABILITY", "STR_COUNTRIES_ARE_UNHAPPY_WITH_YOUR_ABILITY");
 	ss5 << countryList(_pactList, "STR_COUNTRY_HAS_SIGNED_A_SECRET_PACT", "STR_COUNTRIES_HAVE_SIGNED_A_SECRET_PACT");
 	ss5 << countryList(_cancelPactList, "STR_COUNTRY_HAS_CANCELLED_A_SECRET_PACT", "STR_COUNTRIES_HAVE_CANCELLED_A_SECRET_PACT");
+	if (_game->getSavedGame()->isOnExodusWorld() && _game->getSavedGame()->getEarthFallsDay() >= 0)
+	{
+		// fire-improvements exodus: Earth's countdown
+		const int left = std::max(0, _game->getSavedGame()->getEarthFallsDay() - _game->getSavedGame()->getDaysPassed());
+		ss5 << "\n\n" << tr("STR_EARTH_FALLS_IN_DAYS").arg(left);
+	}
 
 	_txtDesc->setText(ss5.str());
 

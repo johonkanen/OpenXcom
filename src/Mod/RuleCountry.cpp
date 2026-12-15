@@ -55,6 +55,7 @@ void RuleCountry::load(const YAML::YamlNodeReader& reader, const ModScript& pars
 	reader.tryRead("signedPactEvent", _signedPactEventName);
 	reader.tryRead("rejoinedXcomEvent", _rejoinedXcomEventName);
 	reader.tryRead("fundingBase", _fundingBase);
+	reader.tryRead("onMars", _onMars);
 	reader.tryRead("fundingCap", _fundingCap);
 	if (reader["labelLon"])
 		_labelLon = Deg2Rad(reader["labelLon"].readVal<double>());

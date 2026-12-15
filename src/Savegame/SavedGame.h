@@ -158,6 +158,8 @@ private:
 	int _toggleBrightness;
 	int _monthsPassed;
 	int _daysPassed;
+	bool _onExodusWorld = false; // fire-improvements exodus: the campaign moved to the second world (Mars)
+	int _earthFallsDay = -1;     // ...and Earth falls on this day (daysPassed), which loses the game
 	int _vehiclesLost, _craftLostDogfight, _craftLostMission;
 	std::string _graphRegionToggles;
 	std::string _graphCountryToggles;
@@ -422,6 +424,12 @@ public:
 	/// Return the day counter.
 	int getDaysPassed() const { return _daysPassed; }
 	void increaseDaysPassed() { _daysPassed++; }
+	/// Exodus: has the campaign moved to the second world (Mars)?
+	bool isOnExodusWorld() const { return _onExodusWorld; }
+	void setOnExodusWorld(bool onExodusWorld) { _onExodusWorld = onExodusWorld; }
+	/// Exodus: the day (daysPassed) Earth falls and the game is lost, -1 = none.
+	int getEarthFallsDay() const { return _earthFallsDay; }
+	void setEarthFallsDay(int day) { _earthFallsDay = day; }
 	/// Return the vehicles lost counter.
 	int getVehiclesLost() const { return _vehiclesLost; }
 	void increaseVehiclesLost() { _vehiclesLost++; }
