@@ -39,6 +39,7 @@ private:
 	std::string _type;
 	std::string _signedPactEventName, _rejoinedXcomEventName;
 	int _fundingBase, _fundingCap;
+	bool _onMars = false; // exodus world (see RuleExodus): not in a new game, replaces the others at the exodus
 	double _labelLon, _labelLat;
 	std::vector<double> _lonMin, _lonMax, _latMin, _latMax;
 	int _labelColor, _zoomLevel;
@@ -50,6 +51,8 @@ private:
 	ModScript::CountryScripts::Container _countryScripts;
 	ScriptValues<RuleCountry> _scriptValues;
 public:
+	/// Is this country on the exodus world (Mars) rather than Earth?
+	bool isOnMars() const { return _onMars; }
 	/// Name of class used in script.
 	static constexpr const char* ScriptName = "RuleCountry";
 	/// Register all useful function used by script.

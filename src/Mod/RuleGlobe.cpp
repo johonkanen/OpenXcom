@@ -33,8 +33,22 @@ namespace OpenXcom
 /**
  * Creates a blank ruleset for globe contents.
  */
-RuleGlobe::RuleGlobe()
+RuleGlobe::RuleGlobe() : _countryColor(Globe::COUNTRY_LABEL_COLOR), _cityColor(Globe::CITY_LABEL_COLOR), _baseColor(Globe::BASE_LABEL_COLOR),
+	_lineColor(Globe::LINE_COLOR), _oceanColor(Globe::OCEAN_COLOR), _oceanShading(Globe::OCEAN_SHADING)
 {
+}
+
+/**
+ * Sets the map colours (Globe's statics) to this globe's.
+ */
+void RuleGlobe::applyColors() const
+{
+	Globe::COUNTRY_LABEL_COLOR = _countryColor;
+	Globe::CITY_LABEL_COLOR = _cityColor;
+	Globe::BASE_LABEL_COLOR = _baseColor;
+	Globe::LINE_COLOR = _lineColor;
+	Globe::OCEAN_COLOR = _oceanColor;
+	Globe::OCEAN_SHADING = _oceanShading;
 }
 
 /**
@@ -128,15 +142,20 @@ void RuleGlobe::load(const YAML::YamlNodeReader& reader, Mod* mod)
 		}
 	}
 
-	reader.tryRead("countryColor", Globe::COUNTRY_LABEL_COLOR);
-	reader.tryRead("cityColor", Globe::CITY_LABEL_COLOR);
-	reader.tryRead("baseColor", Globe::BASE_LABEL_COLOR);
-	reader.tryRead("lineColor", Globe::LINE_COLOR);
+	reader.tryRead("countryColor", _countryColor);
+	reader.tryRead("cityColor", _cityColor);
+	reader.tryRead("baseColor", _baseColor);
+	reader.tryRead("lineColor", _lineColor);
 	if (reader["oceanPalette"])
 	{
-		Globe::OCEAN_COLOR = Palette::blockOffset(reader["oceanPalette"].readVal(Globe::OCEAN_COLOR));
+		_oceanColor = Palette::blockOffset(reader["oceanPalette"].readVal(_oceanColor));
 	}
-	reader.tryRead("oceanShading", Globe::OCEAN_SHADING);
+	reader.tryRead("oceanShading", _oceanShading);
+	reader.tryRead("textureSet", _textureSet);
+	if (_applyColors)
+	{
+		applyColors();
+	}
 }
 
 /**

@@ -108,6 +108,7 @@
 #include "MCDPatch.h"
 #include "StatString.h"
 #include "RuleGlobe.h"
+#include "RuleExodus.h"
 #include "RuleVideo.h"
 #include "RuleConverter.h"
 #include "RuleSoldierTransformation.h"
@@ -652,6 +653,7 @@ Mod::~Mod()
 	delete _muteMusic;
 	delete _muteSound;
 	delete _globe;
+	delete _exodus;
 	delete _converter;
 	delete _scriptGlobal;
 	for (auto& pair : _fonts)
@@ -3639,6 +3641,11 @@ void Mod::loadFile(const FileMap::FileRecord &filerec, ModScript &parsers)
 	{
 		_globe->load(reader["globe"], this);
 	}
+	if (const auto& exodus = reader["exodus"])
+	{
+		if (!_exodus) _exodus = new RuleExodus();
+		_exodus->load(exodus, this);
+	}
 	if (reader["converter"])
 	{
 		_converter->load(reader["converter"]);
@@ -3926,12 +3933,13 @@ SavedGame *Mod::newSave(GameDifficulty diff) const
 {
 	SavedGame *save = new SavedGame();
 	save->setDifficulty(diff);
+	setOnExodusWorld(false);
 
-	// Add countries
+	// Add countries (Earth's: the exodus world's come with the exodus)
 	for (const auto& countryName : _countriesIndex)
 	{
 		RuleCountry *countryRule = getCountry(countryName);
-		if (!countryRule->getLonMin().empty())
+		if (!countryRule->getLonMin().empty() && !countryRule->isOnMars())
 			save->getCountries()->push_back(new Country(countryRule));
 	}
 	// Adjust funding to total $6M
@@ -3951,7 +3959,7 @@ SavedGame *Mod::newSave(GameDifficulty diff) const
 	for (const auto& regionName : _regionsIndex)
 	{
 		RuleRegion *regionRule = getRegion(regionName);
-		if (!regionRule->getLonMin().empty())
+		if (!regionRule->getLonMin().empty() && !regionRule->isOnMars())
 			save->getRegions()->push_back(new Region(regionRule));
 	}
 
@@ -5309,7 +5317,37 @@ RuleInterface *Mod::getInterface(const std::string &id, bool error) const
  */
 RuleGlobe *Mod::getGlobe() const
 {
-	return _globe;
+	return _onExodusWorld && _exodus ? _exodus->getGlobe() : _globe;
+}
+
+/**
+ * Picks the map of the game being played: the exodus world's (Mars) or Earth's. The map colours follow.
+ */
+void Mod::setOnExodusWorld(bool onExodusWorld) const
+{
+	_onExodusWorld = onExodusWorld && _exodus;
+	getGlobe()->applyColors();
+	// the exodus world's map colours live in one geoscape palette band, recoloured while it is shown
+	const int band = _exodus ? _exodus->getGeoscapeBand() : -1;
+	Palette *pal = band >= 0 && band < 16 ? getPalette("PAL_GEOSCAPE", false) : nullptr;
+	if (!pal) return;
+	SDL_Color *colors = pal->getColors(band * 16);
+	if (_onExodusWorld && _earthGeoscapeBand.empty())
+	{
+		_earthGeoscapeBand.assign(colors, colors + 16);
+		const auto &mars = _exodus->getGeoscapeColors();
+		for (size_t i = 0; i < 16 && i < mars.size(); ++i)
+		{
+			colors[i].r = (Uint8)mars[i][0];
+			colors[i].g = (Uint8)mars[i][1];
+			colors[i].b = (Uint8)mars[i][2];
+		}
+	}
+	else if (!_onExodusWorld && !_earthGeoscapeBand.empty())
+	{
+		std::copy(_earthGeoscapeBand.begin(), _earthGeoscapeBand.end(), colors);
+		_earthGeoscapeBand.clear();
+	}
 }
 
 /**

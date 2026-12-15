@@ -46,6 +46,7 @@ class AlienBase;
 class GeoscapeState : public State
 {
 private:
+	bool _exodusOffered = false; // fire-improvements exodus: offered once per session
 	Surface *_bg, *_sideLine, *_sidebar;
 	Globe *_globe;
 	TextButton *_btnIntercept, *_btnBases, *_btnGraphs, *_btnUfopaedia, *_btnOptions, *_btnFunding;

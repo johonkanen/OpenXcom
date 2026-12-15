@@ -202,6 +202,7 @@ set ( geoscape_src
   Geoscape/ExtendedGeoscapeLinksState.cpp
   Geoscape/FundingState.cpp
   Geoscape/GeoscapeCraftState.cpp
+  Geoscape/ExodusState.cpp
   Geoscape/GeoscapeEventState.cpp
   Geoscape/GeoscapeState.cpp
   Geoscape/Globe.cpp
@@ -321,6 +322,7 @@ set ( mod_src
   Mod/RuleEnviroEffects.cpp
   Mod/RuleEvent.cpp
   Mod/RuleEventScript.cpp
+  Mod/RuleExodus.cpp
   Mod/RuleGlobe.cpp
   Mod/RuleInterface.cpp
   Mod/RuleInventory.cpp

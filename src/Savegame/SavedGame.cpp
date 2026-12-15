@@ -390,6 +390,9 @@ void SavedGame::load(const std::string &filename, Mod *mod, Language *lang)
 		RNG::setSeed(reader["rng"].readVal<uint64_t>());
 	reader.tryRead("monthsPassed", _monthsPassed);
 	reader.tryRead("daysPassed", _daysPassed);
+	reader.tryRead("onExodusWorld", _onExodusWorld);
+	reader.tryRead("earthFallsDay", _earthFallsDay);
+	mod->setOnExodusWorld(_onExodusWorld);
 	reader.tryRead("vehiclesLost", _vehiclesLost);
 	reader.tryRead("craftLostDogfight", _craftLostDogfight);
 	reader.tryRead("craftLostMission", _craftLostMission);
@@ -780,6 +783,12 @@ void SavedGame::save(const std::string &filename, Mod *mod) const
 	writer.write("end", _end);
 	writer.write("monthsPassed", _monthsPassed);
 	writer.write("daysPassed", _daysPassed);
+	if (_onExodusWorld)
+	{
+		// fire-improvements exodus: only games that moved to the second world write these
+		writer.write("onExodusWorld", _onExodusWorld);
+		writer.write("earthFallsDay", _earthFallsDay);
+	}
 	writer.write("vehiclesLost", _vehiclesLost);
 	writer.write("craftLostDogfight", _craftLostDogfight);
 	writer.write("craftLostMission", _craftLostMission);
