@@ -79,6 +79,8 @@
 #include "../Geoscape/ExodusState.h"
 #include "../Geoscape/Globe.h"
 #include "../Mod/RuleExodus.h"
+#include "../Mod/RuleEvent.h"
+#include "../Mod/RuleResearch.h"
 #include "../Mod/RuleGlobe.h"
 #include "../Mod/RuleRegion.h"
 #include "../Mod/RuleCountry.h"
@@ -2791,6 +2793,16 @@ void marsGeoThink(Game *game)
 	std::string missions = marsMonth(game, gs, added);
 	report("mars_ruins_stop_after_key", added.empty(), "after the keystone and the shield key: " + std::to_string(added.size())
 		+ " new Martian site(s) (" + std::to_string(before) + " old ones still listed)");
+	// the aliens dig in on Mars: an alien base mission over a Mars region within a few months
+	std::string baseRegion;
+	for (int month = 0; month < 12 && baseRegion.empty(); ++month)
+	{
+		marsMonth(game, gs, added);
+		for (auto *mission : save->getAlienMissions())
+			if (mission->getRules().getType() == "STR_ALIEN_BASE") baseRegion = mission->getRegion();
+	}
+	const RuleRegion *br = game->getMod()->getRegion(baseRegion, false);
+	report("mars_alien_base", br && br->isOnMars(), "an alien base mission on Mars: " + (baseRegion.empty() ? std::string("none in 12 months") : baseRegion));
 	// Earth's countdown: 30 days left warns (exodusShown takes it from there)
 	save->setEarthFallsDay(save->getDaysPassed() + 31);
 	runner.phase = Phase::Done;
@@ -2814,7 +2826,31 @@ void exodusShown(Game *game, int mode, int days)
 		return;
 	}
 	report("mars_earth_falls", mode == ExodusState::FALLEN, "the last day passes: popup mode " + std::to_string(mode) + " (2 = Earth has fallen, the game is lost)");
-	finishAssault(game);
+	// Cydonia: its research raises an event that places the final mission at Cydonia Mensae
+	const Mod *mod = game->getMod();
+	research(game, "STR_CYDONIA_OR_BUST");
+	const RuleResearch *cob = mod->getResearch("STR_CYDONIA_OR_BUST", true);
+	const RuleEvent *event = mod->getEvent(cob->getSpawnedEvent(), false);
+	auto before = martianSites(save);
+	std::vector<MissionSite*> sites;
+	if (event) runner.marsGeo->determineAlienMissions(false, event);
+	for (int i = 0; i < 50; ++i)
+		for (auto *mission : save->getAlienMissions())
+			if (mission->getRules().getType() == "STR_MARS_CYDONIA_MISSION") mission->think(*game, *runner.marsGeo->getGlobe());
+	MissionSite *cydonia = nullptr;
+	for (auto *site : *save->getMissionSites())
+		if (site->getDeployment()->getType() == "STR_MARS_CYDONIA_LANDING") cydonia = site;
+	const double D = M_PI / 180;
+	report("mars_cydonia_site", event && cydonia && std::fabs(cydonia->getLongitude() - 350.5 * D) < 0.01 && std::fabs(cydonia->getLatitude() + 40.7 * D) < 0.01
+		&& cydonia->getSecondsRemaining() > 10000 * 3600,
+		"Cydonia or Bust raises " + (event ? event->getName() : std::string("no event")) + "; " + (cydonia ? siteText(cydonia) : std::string("no Cydonia site")));
+	if (!cydonia)
+	{
+		finishAssault(game);
+		return;
+	}
+	cydonia->setDetected(true);
+	marsBattle(game, cydonia, "cydonia");
 }
 
 /// Win at once: every alien dies, the battle ends with the squad alive. A next stage is checked when it loads.
@@ -2827,6 +2863,15 @@ void marsEndBattle(BattlescapeState *bs)
 	{
 		if (u->getOriginalFaction() == FACTION_HOSTILE && !u->isOut()) { ++aliens; u->instaKill(); }
 		if (u->getOriginalFaction() == FACTION_PLAYER && !u->isOut()) ++soldiers;
+	}
+	if (type == "STR_MARS_THE_FINAL_ASSAULT")
+	{
+		report("mars_cydonia_final_stage", soldiers > 0 && aliens > 0, type + ": " + std::to_string(soldiers) + " soldiers carried over, " + std::to_string(aliens) + " aliens");
+		bs->finishBattle(false, soldiers);
+		const bool won = bs->getGame()->getSavedGame()->getEnding() == END_WIN;
+		report("mars_cydonia_victory", won, std::string("the final assault won: game ending ") + (won ? "victory" : "not set"));
+		finishAssault(bs->getGame());
+		return;
 	}
 	if (type == "STR_MARS_PYRAMID_P2")
 	{
@@ -2844,7 +2889,7 @@ void marsEndBattle(BattlescapeState *bs)
 			+ " aliens, map " + std::to_string(save->getMapSizeX()) + "x" + std::to_string(save->getMapSizeY()) + "x" + std::to_string(save->getMapSizeZ()));
 	}
 	Log(LOG_INFO) << "[FIRETEST] Mars: winning " << type;
-	runner.phase = type == "STR_MARS_PYRAMID_P1" ? Phase::MarsBattle : Phase::MarsGeo;
+	runner.phase = type == "STR_MARS_PYRAMID_P1" || type == "STR_MARS_CYDONIA_LANDING" ? Phase::MarsBattle : Phase::MarsGeo;
 	bs->finishBattle(false, soldiers);
 }
 
