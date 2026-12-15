@@ -100,7 +100,7 @@ Uint32 nowMs()
 	return (Uint32)duration_cast<milliseconds>(steady_clock::now() - start).count();
 }
 
-enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, PumpWait, Look, AssaultBattle, AssaultGeo, AssaultLand, AssaultHome, Done };
+enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, PumpWait, Look, AssaultBattle, AssaultGeo, AssaultLand, AssaultHome, MarsBattle, MarsGeo, Done };
 
 struct Runner
 {
@@ -121,6 +121,10 @@ struct Runner
 	std::string lookTerrain;   // -fireLook <terrain>: screenshots of a generated map (mission from -fireMission with -fireUfo none)
 	int shade = 0;             // -fireShade <0-15>: world shade for the battle (0 day, 15 darkest night)
 	std::string assault;       // -fireAssault win|abort|stock: chained missions (craftStaysAfterMission), checked on the geoscape
+	bool mars = false;         // -fireMars 1: Mars_Ruins campaign chain (site spawning, research gates, bounties, the 2-stage pyramid)
+	std::string marsStep;      // which Mars battle is running: ruins, pyramid
+	bool marsVaultSeen = false;
+	GeoscapeState *marsGeo = nullptr; // the geoscape under the Mars battles
 	Craft *assaultCraft = nullptr;
 	int assaultUfoId = 0, assaultUfo2Id = 0, assaultFrames = 0;
 	std::map<std::string, int> assaultCraftBefore; // craft items before the battle
@@ -2046,8 +2050,15 @@ Ufo *assaultUfo(SavedGame *save, int id)
 	return nullptr;
 }
 
+void marsGeoThink(Game *game);
+
 void geoThink(Game *game)
 {
+	if (runner.phase == Phase::MarsGeo)
+	{
+		marsGeoThink(game);
+		return;
+	}
 	SavedGame *save = game->getSavedGame();
 	Craft *craft = runner.assaultCraft;
 	if ((runner.phase == Phase::AssaultLand || runner.phase == Phase::AssaultHome) && ++runner.assaultFrames > 20000)
@@ -2191,6 +2202,10 @@ bool requested()
 		if (args[i] == "-fireMission")
 		{
 			runner.missionType = args[i + 1];
+		}
+		if (args[i] == "-fireMars")
+		{
+			runner.mars = args[i + 1] != "0";
 		}
 		if (args[i] == "-fireAssault")
 		{
@@ -2415,8 +2430,247 @@ void assaultEndBattle(BattlescapeState *bs)
 	}
 }
 
+void marsEndBattle(BattlescapeState *bs);
+
+// ---------------------------------------------------------------- Mars_Ruins (-fireMars 1)
+
+std::vector<MissionSite*> martianSites(SavedGame *save)
+{
+	std::vector<MissionSite*> v;
+	for (auto *site : *save->getMissionSites())
+		if (site->getRules()->getType().rfind("STR_MARTIAN_", 0) == 0) v.push_back(site);
+	return v;
+}
+
+/// Runs the month-start mission scripts, then lets the new Martian missions place their sites.
+std::string marsMonth(Game *game, GeoscapeState *gs, std::vector<MissionSite*> &added)
+{
+	SavedGame *save = game->getSavedGame();
+	auto before = martianSites(save);
+	gs->determineAlienMissions();
+	std::ostringstream m;
+	for (int i = 0; i < 50; ++i)
+		for (auto *mission : save->getAlienMissions())
+			if (mission->getRules().getType().rfind("STR_MARTIAN_", 0) == 0) mission->think(*game, *gs->getGlobe());
+	for (auto *mission : save->getAlienMissions())
+		if (mission->getRules().getType().rfind("STR_MARTIAN_", 0) == 0) m << " " << mission->getRules().getType();
+	added.clear();
+	for (auto *site : martianSites(save))
+		if (std::find(before.begin(), before.end(), site) == before.end()) added.push_back(site);
+	return m.str().empty() ? " none" : m.str();
+}
+
+std::string siteText(MissionSite *site)
+{
+	std::ostringstream d;
+	d << site->getDeployment()->getType() << " at " << site->getCity() << " (" << std::lround(site->getLongitude() * 180 / M_PI) << ", "
+		<< std::lround(site->getLatitude() * 180 / M_PI) << "), " << site->getSecondsRemaining() / 3600 << " h, race " << site->getAlienRace();
+	return d.str();
+}
+
+void research(Game *game, const char *name)
+{
+	SavedGame *save = game->getSavedGame();
+	save->addFinishedResearch(game->getMod()->getResearch(name, true), game->getMod(), save->getBases()->front(), false);
+}
+
+/// Flies the first craft to the site and starts its battle (the geoscape stays underneath).
+void marsBattle(Game *game, MissionSite *site, const std::string &step)
+{
+	Mod *mod = game->getMod();
+	SavedGame *save = game->getSavedGame();
+	Base *base = save->getBases()->front();
+	Craft *craft = runner.assaultCraft;
+	craft->setLongitude(site->getLongitude());
+	craft->setLatitude(site->getLatitude());
+	craft->setStatus("STR_OUT");
+	craft->setDestination(site);
+	craft->setSpeed(0);
+	SavedBattleGame *bgame = new SavedBattleGame(mod, game->getLanguage());
+	save->setBattleGame(bgame);
+	bgame->setMissionType(site->getDeployment()->getType());
+	BattlescapeGenerator bgen(game);
+	bgen.setCraft(craft);
+	bgen.setMissionSite(site);
+	bgen.setAlienRace(site->getAlienRace());
+	bgen.setAlienItemlevel(0);
+	bgen.setWorldShade(0);
+	bgame->setDepth(0);
+	bgen.run();
+	(void)base;
+	Options::baseXResolution = Options::baseXBattlescape;
+	Options::baseYResolution = Options::baseYBattlescape;
+	game->getScreen()->resetDisplay(false);
+	BattlescapeState *bs = new BattlescapeState;
+	bs->getBattleGame()->spawnFromPrimedItems();
+	game->pushState(bs);
+	bgame->setBattleState(bs);
+	bgame->startFirstTurn();
+	runner.marsStep = step;
+	runner.phase = Phase::MarsBattle;
+}
+
+/// A new game, nothing researched: the Martian missions must wait for The Martian Solution, the pyramid for the
+/// glyph tablet, and both stop once the shield key is known. Then the ruins and the pyramid are fought (won at once).
+void startMars(Game *game)
+{
+	runner.out.open(runner.outPath, std::ios::out | std::ios::trunc);
+	RNG::setSeed(runner.seed ? runner.seed : SEED);
+	Log(LOG_INFO) << "[FIRETEST] Mars test, results -> " << runner.outPath;
+	Mod *mod = game->getMod();
+	SavedGame *save = mod->newSave(DIFF_BEGINNER);
+	const double D = M_PI / 180;
+	Base *base = save->getBases()->front();
+	base->setName("Mars Test");
+	save->addMonth();
+	save->increaseDaysPassed();
+	base->setLongitude(358.5 * D);
+	base->setLatitude(52.5 * -D);
+	for (auto *c : *base->getCrafts())
+	{
+		c->setLongitude(base->getLongitude());
+		c->setLatitude(base->getLatitude());
+		if (!runner.assaultCraft && c->getRules()->getMaxUnits() > 0) runner.assaultCraft = c;
+	}
+	int aboard = 0;
+	for (auto *soldier : *base->getSoldiers()) soldier->setCraft(aboard++ < 6 ? runner.assaultCraft : nullptr);
+	base->calculateServices(save);
+	game->setSavedGame(save);
+	GeoscapeState *gs = new GeoscapeState;
+	game->setState(gs);
+	runner.marsGeo = gs;
+
+	// the gate on Cydonia
+	const RuleResearch *cydonia = mod->getResearch("STR_CYDONIA_OR_BUST", true);
+	std::ostringstream deps;
+	bool keyNeeded = false;
+	for (const auto *r : cydonia->getDependencies())
+	{
+		deps << " " << r->getName();
+		keyNeeded |= r->getName() == "STR_CYDONIA_SHIELD_KEY";
+	}
+	report("mars_cydonia_needs_key", keyNeeded, "Cydonia or Bust needs:" + deps.str());
+
+	std::vector<MissionSite*> added;
+	std::string missions = marsMonth(game, gs, added);
+	report("mars_nothing_before_solution", added.empty(), "new month without The Martian Solution: Martian missions" + missions);
+
+	research(game, "STR_THE_MARTIAN_SOLUTION");
+	missions = marsMonth(game, gs, added);
+	MissionSite *ruins = added.size() == 1 ? added.front() : nullptr;
+	const std::string rd = ruins ? ruins->getDeployment()->getType() : "";
+	report("mars_ruins_spawn", ruins && (rd == "STR_MARS_RUINS_MU" || rd == "STR_MARS_RUINS_ATLAN") && !ruins->getCity().empty()
+		&& ruins->getSecondsRemaining() >= 240 * 3600 && ruins->getSecondsRemaining() <= 336 * 3600 && !ruins->getAlienRace().empty(),
+		"after The Martian Solution: missions" + missions + "; " + std::to_string(added.size()) + " new site(s)" + (ruins ? ": " + siteText(ruins) : ""));
+
+	// the ruins battle: the debriefing must hand over a glyph tablet
+	if (!ruins)
+	{
+		finishAssault(game);
+		return;
+	}
+	ruins->setDetected(true);
+	marsBattle(game, ruins, "ruins");
+}
+
+int stores(Game *game, const char *item)
+{
+	auto m = itemCounts(game->getSavedGame()->getBases()->front()->getStorageItems());
+	return m.count(item) ? m[item] : 0;
+}
+
+void marsGeoThink(Game *game)
+{
+	SavedGame *save = game->getSavedGame();
+	if (save->getSavedBattle()) return;
+	GeoscapeState *gs = runner.marsGeo;
+	if (!gs)
+	{
+		report("mars_geoscape", false, "no geoscape under the battle");
+		finishAssault(game);
+		return;
+	}
+	std::vector<MissionSite*> added;
+	if (runner.marsStep == "ruins")
+	{
+		const int tablets = stores(game, "STR_MARTIAN_GLYPH_TABLET");
+		report("mars_ruins_bounty", tablets == 1 && martianSites(save).empty(), "glyph tablets in the stores after the ruins: " + std::to_string(tablets)
+			+ ", Martian sites left " + std::to_string(martianSites(save).size()));
+		std::string missions = marsMonth(game, gs, added);
+		bool pyramid = false;
+		for (auto *s : added) pyramid |= s->getDeployment()->getType() == "STR_MARS_PYRAMID_P1";
+		report("mars_no_pyramid_before_tablet", !pyramid, "next month, tablet not yet studied: missions" + missions);
+		research(game, "STR_MARTIAN_GLYPH_TABLET");
+		missions = marsMonth(game, gs, added);
+		MissionSite *pyr = nullptr;
+		std::ostringstream all;
+		for (auto *s : added)
+		{
+			all << "; " << siteText(s);
+			if (s->getDeployment()->getType() == "STR_MARS_PYRAMID_P1") pyr = s;
+		}
+		report("mars_pyramid_spawn", pyr != nullptr, "after the glyph tablet: missions" + missions + all.str());
+		if (!pyr)
+		{
+			finishAssault(game);
+			return;
+		}
+		pyr->setDetected(true);
+		marsBattle(game, pyr, "pyramid");
+		return;
+	}
+	// back from the pyramid
+	const int keystones = stores(game, "STR_MARTIAN_KEYSTONE");
+	report("mars_pyramid_bounty", keystones == 1 && runner.marsVaultSeen, "keystones in the stores after the pyramid: " + std::to_string(keystones)
+		+ (runner.marsVaultSeen ? ", via the vault" : ", vault stage never reached"));
+	research(game, "STR_MARTIAN_KEYSTONE");
+	research(game, "STR_CYDONIA_SHIELD_KEY");
+	for (auto *site : martianSites(save)) site->setSecondsRemaining(0); // leave only what a new month brings
+	size_t before = martianSites(save).size();
+	std::string missions = marsMonth(game, gs, added);
+	report("mars_ruins_stop_after_key", added.empty(), "after the keystone and the shield key: " + std::to_string(added.size())
+		+ " new Martian site(s) (" + std::to_string(before) + " old ones still listed)");
+	finishAssault(game);
+}
+
+/// Win at once: every alien dies, the battle ends with the squad alive. A next stage is checked when it loads.
+void marsEndBattle(BattlescapeState *bs)
+{
+	SavedBattleGame *save = bs->getGame()->getSavedGame()->getSavedBattle();
+	const std::string type = save->getMissionType();
+	int soldiers = 0, aliens = 0;
+	for (auto *u : *save->getUnits())
+	{
+		if (u->getOriginalFaction() == FACTION_HOSTILE && !u->isOut()) { ++aliens; u->instaKill(); }
+		if (u->getOriginalFaction() == FACTION_PLAYER && !u->isOut()) ++soldiers;
+	}
+	if (type == "STR_MARS_PYRAMID_P2")
+	{
+		std::ostringstream sets;
+		for (auto *set : *save->getMapDataSets()) sets << " " << set->getName();
+		runner.marsVaultSeen = true;
+		report("mars_vault_stage", save->getMapSizeX() == 60 && save->getMapSizeY() == 60 && save->getMapSizeZ() == 2 && soldiers > 0 && aliens > 0
+			&& sets.str().find("MR_CRYPT1") != std::string::npos,
+			"stage 2 map " + std::to_string(save->getMapSizeX()) + "x" + std::to_string(save->getMapSizeY()) + "x" + std::to_string(save->getMapSizeZ())
+			+ ", sets" + sets.str() + "; " + std::to_string(soldiers) + " soldiers carried over, " + std::to_string(aliens) + " aliens");
+	}
+	else
+	{
+		report("mars_battle_" + runner.marsStep, soldiers > 0 && aliens > 0, type + ": " + std::to_string(soldiers) + " soldiers, " + std::to_string(aliens)
+			+ " aliens, map " + std::to_string(save->getMapSizeX()) + "x" + std::to_string(save->getMapSizeY()) + "x" + std::to_string(save->getMapSizeZ()));
+	}
+	Log(LOG_INFO) << "[FIRETEST] Mars: winning " << type;
+	runner.phase = type == "STR_MARS_PYRAMID_P1" ? Phase::MarsBattle : Phase::MarsGeo;
+	bs->finishBattle(false, soldiers);
+}
+
 void startBattle(Game *game)
 {
+	if (runner.mars)
+	{
+		startMars(game);
+		return;
+	}
 	if (!runner.assault.empty())
 	{
 		startAssault(game);
@@ -2496,6 +2750,11 @@ void think(BattlescapeState *bs)
 	if (runner.phase == Phase::AssaultBattle)
 	{
 		assaultEndBattle(bs);
+		return;
+	}
+	if (runner.phase == Phase::MarsBattle)
+	{
+		marsEndBattle(bs);
 		return;
 	}
 	SavedBattleGame *save = bs->getGame()->getSavedGame()->getSavedBattle();

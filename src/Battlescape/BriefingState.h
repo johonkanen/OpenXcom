@@ -42,6 +42,7 @@ private:
 	std::string _cutsceneId, _musicId;
 	bool _infoOnly;
 	bool _disableCutsceneAndMusic;
+	bool _testOkClicked = false; // fire-tests harness: OK is clicked once by itself
 public:
 	/// Creates the Briefing state.
 	BriefingState(Craft *craft = 0, Base *base = 0, bool infoOnly = false, BriefingData *customBriefing = nullptr);
@@ -49,6 +50,8 @@ public:
 	~BriefingState();
 	/// Initialization
 	void init() override;
+	/// fire-tests harness: clicks OK by itself while a test runs.
+	void think() override;
 	/// Handler for clicking the Ok button.
 	void btnOkClick(Action *action);
 };

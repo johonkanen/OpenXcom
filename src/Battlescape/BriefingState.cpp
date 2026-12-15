@@ -41,6 +41,8 @@
 #include "../Menu/CutsceneState.h"
 #include "../Savegame/AlienMission.h"
 #include "../Mod/RuleAlienMission.h"
+#include "../Engine/Logger.h"
+#include "FireTest.h"
 
 namespace OpenXcom
 {
@@ -267,6 +269,20 @@ void BriefingState::init()
  * Closes the window.
  * @param action Pointer to an action.
  */
+/**
+ * fire-tests harness: a test clicks OK by itself (the next stage of a multi-stage mission).
+ */
+void BriefingState::think()
+{
+	State::think();
+	if (FireTest::running() && !_testOkClicked)
+	{
+		_testOkClicked = true;
+		Log(LOG_INFO) << "[FIRETEST] briefing OK";
+		btnOkClick(nullptr);
+	}
+}
+
 void BriefingState::btnOkClick(Action *)
 {
 	_game->popState();

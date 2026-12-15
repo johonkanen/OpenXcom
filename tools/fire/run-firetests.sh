@@ -16,6 +16,7 @@
 # Both modes also run the craftStaysAfterMission checks (assault_*.jsonl, chained ground missions): after a win
 # the craft hovers with its wounded and the gear that came back, flies on to a second UFO and is restocked at
 # home (win); a retreat sends it home (abort); with the option off it is stock (stock).
+# Both modes also run the Mars_Ruins campaign checks (mars.jsonl) when that mod's maps are imported.
 # "overhaul" turns on Fire_Overhaul and Building_Collapse; "stock" leaves both off.
 # Output per mode in testenv/user-<mode>/: firetest.jsonl (checks), show.jsonl (scene
 # trace + firewall check), show_00_scene.png / show_99_turn2.png (screenshots).
@@ -52,6 +53,7 @@ for mode in $MODES; do
   rm -rf "$U" && mkdir -p "$U/mods"
   for m in "$ROOT"/openxcom-mods/*/; do [ -f "$m/metadata.yml" ] && cp -r "$m" "$U/mods/"; done
   tftd=$([ -d "$ROOT/openxcom-mods/TFTD_Terror_Sites/MAPS" ] && echo true || echo false)   # maps imported from your TFTD
+  mars=$([ -d "$ROOT/openxcom-mods/Mars_Ruins/MAPS" ] && echo true || echo false)
   overhaul=$([ "$mode" = stock ] && echo false || echo true)
   cat > "$U/options.cfg" <<EOF
 mods:
@@ -69,6 +71,8 @@ mods:
     id: TFTD_Terror_Sites
   - active: $overhaul
     id: UFO_Interior_Breach
+  - active: $mars
+    id: Mars_Ruins
 options:
   playIntro: false
   skipNextTurnScreen: true
@@ -109,6 +113,11 @@ EOF
       run -fireAssault $v -fireTest "$U/assault_$v.jsonl"
       outs+=("$U/assault_$v.jsonl")
     done
+    # Mars_Ruins (if imported): ruin sites and the pyramid spawn on their research, give their bounty, stop at the key
+    if [ "$mars" = true ]; then
+      run -fireMars 1 -fireTest "$U/mars.jsonl"
+      outs+=("$U/mars.jsonl")
+    fi
   fi
 
   echo "=== $mode"

@@ -58,6 +58,7 @@ private:
 	SavedBattleGame *_battleGame;
 	const bool _tu, _noCraft;
 	BattlescapeState *_parent;
+	bool _testOkClicked = false; // fire-tests harness
 	Base *_base;
 	std::map<Soldier*, Craft*> _backup;
 	bool _resetCustomDeploymentBackup;

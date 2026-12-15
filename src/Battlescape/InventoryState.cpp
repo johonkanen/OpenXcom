@@ -61,6 +61,7 @@
 #include "TileEngine.h"
 #include "../Mod/RuleInterface.h"
 #include "../Ufopaedia/Ufopaedia.h"
+#include "FireTest.h"
 
 namespace OpenXcom
 {
@@ -2223,6 +2224,12 @@ void InventoryState::think()
 		}
 	}
 	State::think();
+	if (FireTest::running() && !_tu && _parent && !_testOkClicked)
+	{
+		// fire-tests harness: the pre-battle inventory of a next mission stage is closed by itself
+		_testOkClicked = true;
+		btnOkClick(nullptr);
+	}
 }
 
 /**
