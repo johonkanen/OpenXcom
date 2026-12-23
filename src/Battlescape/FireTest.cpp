@@ -1547,7 +1547,7 @@ void testFireOutreachesHe(SavedBattleGame *save)
 	const std::pair<const char*, const char*> pairs[] = {
 		{ "STR_AC_I_AMMO", "STR_AC_HE_AMMO" }, { "STR_HC_I_AMMO", "STR_HC_HE_AMMO" },
 		{ "STR_INCENDIARY_ROCKET", "STR_LARGE_ROCKET" }, { "STR_INCENDIARY_GRENADE", "STR_GRENADE" },
-		{ "STR_INCENDIARY_BLASTER_BOMB", "STR_BLASTER_BOMB" } };
+		{ "STR_INCENDIARY_BLASTER_BOMB", "STR_BLASTER_BOMB" }, { "STR_ALIEN_INCENDIARY_GRENADE", "STR_ALIEN_GRENADE" } };
 	const int S = 25; // room for the blaster bomb's 11 tiles
 	Position c;
 	if (!forceOpenArea(save, S, S, c)) { report(name, false, "no open area"); return; }
@@ -1603,7 +1603,7 @@ void testIncendiarySprites(SavedBattleGame *save)
 			}
 		return pixels ? orange * 100 / pixels : 0;
 	};
-	for (const char *type : { "STR_INCENDIARY_GRENADE", "STR_INCENDIARY_BLASTER_BOMB" })
+	for (const char *type : { "STR_INCENDIARY_GRENADE", "STR_INCENDIARY_BLASTER_BOMB", "STR_ALIEN_INCENDIARY_GRENADE", "STR_SMALL_INCENDIARY_BOMB" })
 	{
 		const RuleItem *item = mod->getItem(type);
 		if (!item) { d << type << " missing; "; all = false; continue; }
@@ -1623,10 +1623,65 @@ void testIncendiarySprites(SavedBattleGame *save)
 	report(name, all, d.str());
 }
 
+/// The alien incendiaries against the human round they improve on: power, reach, turns the bare ground burns,
+/// and turns a unit caught in the blast burns.
+void testAlienIncendiaries(SavedBattleGame *save)
+{
+	const std::string name = "alien_incendiaries";
+	const Mod *mod = save->getMod();
+	const std::pair<const char*, const char*> pairs[] = {
+		{ "STR_ALIEN_INCENDIARY_GRENADE", "STR_INCENDIARY_GRENADE" }, { "STR_SMALL_INCENDIARY_BOMB", "STR_INCENDIARY_ROCKET" },
+		{ "STR_INCENDIARY_BLASTER_BOMB", "STR_INCENDIARY_ROCKET" } };
+	const int S = 25;
+	Position c;
+	if (!forceOpenArea(save, S, S, c)) { report(name, false, "no open area"); return; }
+	const Position centre = c + Position(S / 2, S / 2, 0);
+	auto clear = [&]() { for (int i = 0; i < save->getMapSizeXYZ(); ++i) { save->getTile(i)->setFire(0); save->getTile(i)->setSmoke(0); } };
+	struct Result { int power = 0, reach = 0, ground = 0; double unit = 0; };
+	auto measure = [&](const char *type)
+	{
+		Result res;
+		const RuleItem *item = mod->getItem(type);
+		if (!item) return res;
+		res.power = item->getPower();
+		clear();
+		save->getTileEngine()->explode(BattleActionAttack{ }, centre.toVoxel() + Position(8, 8, 2), item->getPower(), item->getDamageType(), item->getExplosionRadius(BattleActionAttack{ }));
+		res.ground = save->getTile(centre)->getFire();
+		for (int dx = -S / 2; dx <= S / 2; ++dx) if (save->getTile(centre + Position(dx, 0, 0))->getFire()) res.reach = std::max(res.reach, std::abs(dx));
+		clear();
+		BattleUnit *u = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, centre);
+		const int trials = 600;
+		long total = 0;
+		for (int i = 0; i < trials; ++i)
+		{
+			u->setFire(0);
+			u->damage(Position(0, 0, 0), 1, item->getDamageType(), save, BattleActionAttack{ });
+			total += u->getFire();
+			u->setHealthForTest(u->getBaseStats()->health);
+		}
+		res.unit = std::lround(total * 10.0 / trials) / 10.0;
+		retire(save, u);
+		return res;
+	};
+	std::ostringstream d;
+	bool all = true;
+	for (const auto &pr : pairs)
+	{
+		const Result a = measure(pr.first), h = measure(pr.second);
+		d << pr.first << " power " << a.power << ", reach " << a.reach << ", ground " << a.ground << " turns, unit " << a.unit << " vs " << pr.second << " "
+		  << h.power << ", " << h.reach << ", " << h.ground << ", " << h.unit << "; ";
+		all = all && a.power > h.power && a.reach > h.reach && a.ground == h.ground + 2 && a.unit > h.unit + 1;
+	}
+	clear();
+	extinguish(save, c, S, S);
+	report(name, all, d.str());
+}
+
 void runStaticTests(SavedBattleGame *save)
 {
 	// big areas first, while the map still has plenty of open ground
 	testFireOutreachesHe(save); // 25 x 25: the biggest
+	testAlienIncendiaries(save);
 	testIncendiarySprites(save);
 	testFirePointAvoidsFire(save);
 	testFireReactions(save);
@@ -2993,8 +3048,56 @@ void marsRuins(Game *game)
 	gs->dropPopups();
 }
 
+/// Alien Incendiaries: offered after the alien grenade; opens the three munitions, each with its weapon's round known.
+void incendiaryResearch(Game *game)
+{
+	Mod *mod = game->getMod();
+	SavedGame *save = game->getSavedGame();
+	Base *base = save->getBases()->front();
+	auto offered = [&](const char *name)
+	{
+		std::vector<RuleResearch*> v;
+		save->getAvailableResearchProjects(v, mod, base);
+		return std::any_of(v.begin(), v.end(), [&](const RuleResearch *x) { return x->getName() == name; });
+	};
+	auto buildable = [&](const char *name)
+	{
+		std::vector<RuleManufacture*> v;
+		save->getAvailableProductions(v, mod, base);
+		return std::any_of(v.begin(), v.end(), [&](const RuleManufacture *x) { return x->getName() == name; });
+	};
+	const char *tech = "STR_ALIEN_INCENDIARIES";
+	const std::pair<const char*, const char*> rounds[] = { { "STR_ALIEN_INCENDIARY_GRENADE", "STR_ALIEN_GRENADE" },
+		{ "STR_SMALL_INCENDIARY_BOMB", "STR_STUN_BOMB" }, { "STR_INCENDIARY_BLASTER_BOMB", "STR_BLASTER_BOMB" } };
+	for (const char *n : { "STR_ALIEN_GRENADE", "STR_STUN_BOMB", "STR_BLASTER_BOMB", "STR_SMALL_LAUNCHER", "STR_BLASTER_LAUNCHER" }) save->removeDiscoveredResearch(mod->getResearch(n, true));
+	std::ostringstream d;
+	const bool early = offered(tech);
+	for (const char *n : { "STR_STUN_BOMB", "STR_BLASTER_BOMB", "STR_SMALL_LAUNCHER", "STR_BLASTER_LAUNCHER" }) research(game, n);
+	bool all = !early && !offered(tech), before = false;
+	for (const auto &x : rounds) before |= offered(x.first);
+	research(game, "STR_ALIEN_GRENADE");
+	const bool now = offered(tech);
+	for (const auto &x : rounds) before |= offered(x.first);
+	research(game, tech);
+	all &= now && !before;
+	d << "tech offered before the alien grenade " << (early ? "yes" : "no") << ", after " << (now ? "yes" : "no") << "; munitions before the tech " << (before ? "yes" : "no") << ";";
+	for (const auto &x : rounds)
+	{
+		const bool o = offered(x.first), b0 = buildable(x.first);
+		research(game, x.first);
+		const bool b1 = buildable(x.first);
+		d << " " << x.first << ": research " << (o ? "yes" : "no") << ", built before/after " << (b0 ? "yes" : "no") << "/" << (b1 ? "yes" : "no") << ";";
+		all &= o && !b0 && b1;
+	}
+	const bool fits = mod->getItem("STR_SMALL_LAUNCHER", true)->getSlotForAmmo(mod->getItem("STR_SMALL_INCENDIARY_BOMB", true)) >= 0
+		&& mod->getItem("STR_SMALL_LAUNCHER", true)->getSlotForAmmo(mod->getItem("STR_STUN_BOMB", true)) >= 0
+		&& mod->getItem("STR_BLASTER_LAUNCHER", true)->getSlotForAmmo(mod->getItem("STR_INCENDIARY_BLASTER_BOMB", true)) >= 0;
+	report("incendiary_research", all && fits, d.str() + " rounds fit their launchers: " + (fits ? "yes" : "no"));
+}
+
 void marsAfterExodus(Game *game)
 {
+	incendiaryResearch(game);
 	SavedGame *save = game->getSavedGame();
 	GeoscapeState *gs = runner.marsGeo;
 	marsRuins(game);
