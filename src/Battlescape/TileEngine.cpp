@@ -2930,6 +2930,9 @@ int TileEngine::hitTile(Tile* tile, int damage, const RuleDamageType* type)
 				// incendiary fire burns a minimum time even on bare ground, so it can light up the night (fireIncendiaryMinTurns)
 				if (type->ResistType == DT_IN && tile->getFire() < Mod::FIRE_INCENDIARY_MIN_TURNS)
 					tile->setFire(Mod::FIRE_INCENDIARY_MIN_TURNS);
+				// hotter munitions burn longer (damageAlter FireExtraTurns)
+				if (type->FireExtraTurns != 0)
+					tile->setFire(std::max(1, tile->getFire() + type->FireExtraTurns));
 				// a part with its own burn time (MCDPatches burnTurns) decides, e.g. a gas pump that goes off after 2-5 rounds
 				int burnOverride = tile->burnTurnsOverride();
 				if (burnOverride >= 0)
