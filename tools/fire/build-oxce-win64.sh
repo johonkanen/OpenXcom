@@ -3,10 +3,11 @@
 # Usage: ./build-oxce-win64.sh            (incremental)
 #        ./build-oxce-win64.sh clean      (fresh configure)
 set -euo pipefail
-MXE=/home/jari/dev/mxe
-SRC=/home/jari/dev/openxcom/OXCE
+ROOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../.." && pwd)   # the folder holding OXCE and openxcom-mods
+MXE=${MXE_DIR:-$(dirname "$ROOT")/mxe}   # MXE cross-compiler
+SRC=$ROOT/OXCE
 BUILD=$SRC/build-win64
-DIST=/home/jari/dev/openxcom/dist/oxce-win64
+DIST=$ROOT/dist/oxce-win64
 export PATH=$MXE/usr/bin:$PATH
 
 [[ "${1:-}" == clean ]] && rm -rf "$BUILD"

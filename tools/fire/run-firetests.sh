@@ -22,7 +22,8 @@
 # trace + firewall check), show_00_scene.png / show_99_turn2.png (screenshots).
 # Needs the fire-tests branch; builds into OXCE/build-linux.
 set -euo pipefail
-ROOT=/home/jari/dev/openxcom
+ROOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../../.." && pwd)   # the folder holding OXCE and openxcom-mods
+UFO_DIR=${UFO_DIR:-/mnt/c/Games/OpenXcom/UFO}   # your UFO game files
 T=$ROOT/testenv
 BIN=$ROOT/OXCE/build-linux/bin/openxcom
 MODES=${1:-overhaul stock}
@@ -45,7 +46,7 @@ make -C "$ROOT/OXCE/build-linux" -j"$(nproc)" >/dev/null
 mkdir -p "$T/data/TFTD"
 ln -sfn "$ROOT/OXCE/bin/common" "$T/data/common"
 ln -sfn "$ROOT/OXCE/bin/standard" "$T/data/standard"
-[ -d "$T/data/UFO" ] || cp -r /mnt/c/Games/OpenXcom/UFO "$T/data/UFO"
+[ -d "$T/data/UFO" ] || cp -r "$UFO_DIR" "$T/data/UFO"
 
 status=0
 for mode in $MODES; do
