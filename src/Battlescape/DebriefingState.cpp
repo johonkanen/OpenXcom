@@ -871,7 +871,9 @@ void DebriefingState::think()
 	{
 		_testOkClicked = true;
 		Log(LOG_INFO) << "[FIRETEST] debriefing OK";
+		Game *game = _game;
 		btnOkClick(nullptr);
+		FireTest::debriefed(game);
 	}
 }
 

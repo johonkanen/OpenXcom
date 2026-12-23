@@ -121,7 +121,7 @@ Uint32 nowMs()
 	return (Uint32)duration_cast<milliseconds>(steady_clock::now() - start).count();
 }
 
-enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, PumpWait, Look, AssaultBattle, AssaultGeo, AssaultLand, AssaultHome, MarsBattle, MarsGeo, MarsShot, MarsWait, Done };
+enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, PumpWait, Look, Turns, AssaultBattle, AssaultGeo, AssaultLand, AssaultHome, MarsBattle, MarsGeo, MarsShot, MarsWait, Done };
 
 struct Runner
 {
@@ -139,6 +139,11 @@ struct Runner
 	std::vector<std::string> trunksDone;
 	bool breach = false;       // -fireBreach 1: UFO interior walls vs high explosive and heavy lasers (on -fireUfo, default abductor)
 	std::string makeSave;      // -fireMakeSave <file>: write a new-game save with terror sites next to the base, then quit
+	int turns = 0;             // -fireTurns <n> with -fireLook: then play n full turns, the aliens moving and fighting
+	int turnsPlayed = 0;
+	Uint32 turnsStart = 0;
+	bool touch = false;        // -fireGuardians touch: only a Tentaculat against the squad
+	bool guardians = false;    // -fireGuardians 1 with -fireLook: also line up the Mars guardians and their corpses
 	std::string lookTerrain;   // -fireLook <terrain>: screenshots of a generated map (mission from -fireMission with -fireUfo none)
 	int shade = 0;             // -fireShade <0-15>: world shade for the battle (0 day, 15 darkest night)
 	std::string assault;       // -fireAssault win|abort|stock: chained missions (craftStaysAfterMission), checked on the geoscape
@@ -2121,6 +2126,14 @@ bool running()
 
 void finishAssault(Game *game);
 
+/// The debriefing closed. A -fireTurns battle that ended by itself is done here: no battle is left to think.
+void debriefed(Game *game)
+{
+	if (runner.phase != Phase::Turns) return;
+	report("turns", runner.turnsPlayed > 0, std::to_string(runner.turnsPlayed) + " turns played, then the battle ended and was debriefed");
+	finishAssault(game);
+}
+
 std::map<std::string, int> itemCounts(const ItemContainer *c)
 {
 	std::map<std::string, int> m;
@@ -2303,6 +2316,15 @@ bool requested()
 		if (args[i] == "-fireLook")
 		{
 			runner.lookTerrain = args[i + 1];
+		}
+		if (args[i] == "-fireTurns")
+		{
+			runner.turns = std::stoi(args[i + 1]);
+		}
+		if (args[i] == "-fireGuardians")
+		{
+			runner.guardians = true;
+			runner.touch = args[i + 1] == "touch";
 		}
 		if (args[i] == "-fireShade")
 		{
@@ -3291,12 +3313,62 @@ void exodusShown(Game *game, int mode, int days)
 	marsBattle(game, cydonia, "cydonia");
 }
 
+/// The aliens of a battle by type; armed: does every one have a weapon?
+std::map<std::string, int> alienCounts(SavedBattleGame *save, bool &armed)
+{
+	std::map<std::string, int> n;
+	armed = true;
+	for (auto *u : *save->getUnits())
+	{
+		if (u->getOriginalFaction() != FACTION_HOSTILE || u->isOut()) continue; // the first stage's dead stay on the list
+		++n[u->getType()];
+		const bool has = std::any_of(u->getInventory()->begin(), u->getInventory()->end(), [](const BattleItem *i) { return i->getRules()->getBattleType() == BT_FIREARM || i->getRules()->getBattleType() == BT_MELEE; });
+		armed &= has;
+		if (!has)
+		{
+			std::string items;
+			for (auto *i : *u->getInventory()) items += " " + i->getRules()->getType();
+			Log(LOG_INFO) << "[FIRETEST] unarmed: " << u->getType() << " at " << str(u->getPosition()) << " size " << u->getArmor()->getSize() << " out " << u->isOut() << " items" << items;
+		}
+	}
+	return n;
+}
+
+std::string countsText(const std::map<std::string, int> &n)
+{
+	std::string t;
+	for (const auto &x : n) t += (t.empty() ? "" : ", ") + std::to_string(x.second) + " " + x.first;
+	return t;
+}
+
+/// The pyramid holds the old colony's guardians only, each with its weapon and its sprites.
+void marsGuardians(SavedBattleGame *save, bool vault)
+{
+	bool armed;
+	auto n = alienCounts(save, armed);
+	Mod *mod = save->getBattleState()->getGame()->getMod();
+	bool sprites = true;
+	int total = 0;
+	for (const auto &x : n)
+	{
+		total += x.second;
+		SurfaceSet *set = mod->getSurfaceSet(mod->getUnit(x.first, true)->getArmor()->getSpriteSheet(), false);
+		sprites &= set && set->getFrame(0);
+	}
+	const bool ok = vault
+		? n["STR_BIODRONE_TERRORIST"] >= 2 && n["STR_TENTACULAT_TERRORIST"] >= 1 && n["STR_AQUATOID_SEER"] == 2 && n["STR_AQUATOID_SOLDIER"] >= 7
+		: n["STR_TRISCENE_TERRORIST"] == 1 && n["STR_TASOTH_HIGH_GUARD"] >= 2 && n["STR_TASOTH_SOLDIER"] >= 8;
+	report(vault ? "mars_vault_guardians" : "mars_pyramid_guardians", ok && armed && sprites && n.size() == (vault ? 4u : 3u), countsText(n) + " (" + std::to_string(total)
+		+ "); all armed " + (armed ? "yes" : "no") + ", sprites " + (sprites ? "yes" : "no"));
+}
+
 /// Win at once: every alien dies, the battle ends with the squad alive. A next stage is checked when it loads.
 void marsEndBattle(BattlescapeState *bs)
 {
 	SavedBattleGame *save = bs->getGame()->getSavedGame()->getSavedBattle();
 	const std::string type = save->getMissionType();
 	int soldiers = 0, aliens = 0;
+	if (!runner.marsRetreat && type.rfind("STR_MARS_PYRAMID_P", 0) == 0) marsGuardians(save, type == "STR_MARS_PYRAMID_P2");
 	runner.marsTablets = 0;
 	BattleItem *tablet = nullptr;
 	for (auto *item : *save->getItems())
@@ -3493,6 +3565,38 @@ void think(BattlescapeState *bs)
 				else if (u->getFaction() == FACTION_NEUTRAL) ++civilians;
 				else ++aliens;
 			}
+			{
+				bool armed;
+				const auto n = alienCounts(save, armed);
+				report("look_aliens", armed || runner.missionType.rfind("STR_MARS_", 0) != 0, countsText(n) + (armed ? "" : " (some unarmed)"));
+			}
+			Position c;
+			if (runner.guardians && forceOpenArea(save, 15, 7, c))
+			{
+				int i = 0;
+				for (const char *type : { "STR_AQUATOID_SOLDIER", "STR_TASOTH_SOLDIER", "STR_BIODRONE_TERRORIST", "STR_TENTACULAT_TERRORIST", "STR_TRISCENE_TERRORIST", "STR_SECTOID_SOLDIER" })
+				{
+					BattleUnit *u = spawn(save, type, FACTION_HOSTILE, c + Position(1 + 2 * i, 1, 0));
+					u->setDirection(3);
+					u->setVisible(true);
+					i += u->getArmor()->getSize();
+				}
+				i = 0;
+				for (const char *type : { "STR_AQUATOID_CORPSE", "STR_TASOTH_CORPSE", "STR_BIODRONE_CORPSE", "STR_TENTACULAT_CORPSE" })
+					save->createItemForTile(type, save->getTile(c + Position(1 + 2 * i++, 4, 0)));
+				const Position at[] = { Position(0, 0, 0), Position(1, 0, 0), Position(0, 1, 0), Position(1, 1, 0) };
+				for (int k = 0; k < 4; ++k) save->createItemForTile("TRISCENE_CORPSE_" + std::to_string(k + 1), save->getTile(c + Position(9, 4, 0) + at[k]));
+				// a Tentaculat's victim: a zombie with its own kind inside
+				const Unit *zombie = save->getMod()->getUnit(save->getMod()->getItem("TENTACULAT_WEAPON", true)->getZombieUnit(save->getUnits()->front()), false);
+				BattleUnit *z = zombie ? spawn(save, zombie->getType(), FACTION_HOSTILE, c + Position(13, 5, 0)) : nullptr;
+				BattleUnit *hatched = z ? save->convertUnit(z) : nullptr;
+				report("guardians_zombie", hatched && hatched->getType() == "STR_TENTACULAT_TERRORIST", "a Tentaculat's victim turns into " + (zombie ? zombie->getType() : std::string("nothing"))
+					+ ", which hatches " + (hatched ? hatched->getType() : std::string("nothing")));
+				if (hatched) hatched->setVisible(true);
+				runner.lookSpots = { c + Position(4, 3, 0), c + Position(10, 3, 0) };
+				save->setGlobalShade(1);
+				save->getTileEngine()->calculateLighting(LL_AMBIENT, TileEngine::invalid, 0, true);
+			}
 			std::ostringstream snd;
 			bool soundsOk = true;
 			for (auto *set : *save->getMapDataSets())
@@ -3671,6 +3775,26 @@ void think(BattlescapeState *bs)
 		++runner.lookFrame;
 		if (spot >= (int)runner.lookSpots.size())
 		{
+			if (runner.turns > 0)
+			{
+				if (runner.guardians) // the squad a few steps from the line-up, tough enough to last
+				{
+					int i = 0;
+					for (auto *u : *save->getUnits())
+					{
+						if (u->getFaction() != FACTION_PLAYER || u->isOut()) continue;
+						u->setTile(nullptr, save);
+						save->setUnitPosition(u, runner.lookSpots[0] + Position(-3 + 3 * i++, 3, 0));
+						u->setHealthForTest(250);
+					}
+					if (runner.touch)
+						for (auto *u : *save->getUnits())
+							if (u->getFaction() == FACTION_HOSTILE && !u->isOut() && (u->getType() != "STR_TENTACULAT_TERRORIST" || Position::distance2d(u->getPosition(), runner.lookSpots[0]) > 6)) u->instaKill();
+				}
+				runner.turnsStart = nowMs();
+				runner.phase = Phase::Turns;
+				break;
+			}
 			finish(bs);
 			break;
 		}
@@ -3683,6 +3807,24 @@ void think(BattlescapeState *bs)
 		{
 			shot(bs, "look_" + runner.lookTerrain + "_s" + std::to_string(runner.shade) + "_" + std::to_string(spot));
 		}
+		break;
+	}
+	case Phase::Turns:
+	{
+		if (save->getSide() != FACTION_PLAYER || bs->getBattleGame()->isBusy() || !bs->getBattleGame()->getStates().empty()) break;
+		std::map<std::string, int> alive;
+		int soldiers = 0;
+		for (auto *u : *save->getUnits())
+			if (!u->isOut()) { ++alive[u->getType()]; soldiers += u->getFaction() == FACTION_PLAYER; }
+		report("turns_" + std::to_string(runner.turnsPlayed), true, "alive: " + countsText(alive));
+		if (runner.turnsPlayed == runner.turns || soldiers < 2)
+		{
+			report("turns", runner.turnsPlayed > 0, std::to_string(runner.turnsPlayed) + " turns played in " + std::to_string((nowMs() - runner.turnsStart) / 1000) + " s, no crash");
+			finish(bs);
+			break;
+		}
+		++runner.turnsPlayed;
+		bs->getBattleGame()->requestEndTurn(false);
 		break;
 	}
 	case Phase::PumpWait:

@@ -39,6 +39,8 @@ namespace FireTest
 	void startBattle(Game *game);
 	/// Is a test battle under way?
 	bool running();
+/// Tells the runner that a debriefing was closed.
+void debriefed(Game *game);
 	/// Drive the tests; called once per battlescape frame.
 	void think(BattlescapeState *bs);
 	/// -fireAssault: check the craft after the debriefing; called once per geoscape frame.
