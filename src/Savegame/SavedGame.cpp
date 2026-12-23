@@ -3469,19 +3469,24 @@ bool SavedGame::isExodusKeyMissing(const Mod *mod) const
 }
 
 /**
- * Exodus: marks every ruin nobody has found yet on the map.
- * @return How many there were.
+ * Exodus: an interrogated alien marks ruins nobody has found yet on the map: as many as it knows, picked at random.
+ * @return How many.
  */
-int SavedGame::revealExodusRuins()
+int SavedGame::revealExodusRuins(const Mod *mod)
 {
-	int found = 0;
+	std::vector<MissionSite*> hidden;
 	for (auto *site : _missionSites)
 	{
-		if (site->isEmptyRuin() && !site->getDetected())
-		{
-			site->setDetected(true);
-			++found;
-		}
+		if (site->isEmptyRuin() && !site->getDetected()) hidden.push_back(site);
+	}
+	const auto &count = mod->getExodus()->getRuinRevealCount();
+	const size_t known = count.empty() ? hidden.size() : RNG::generate(count[0], count[1]);
+	int found = 0;
+	for (; !hidden.empty() && (size_t)found < known; ++found)
+	{
+		const size_t pick = RNG::generate(0, hidden.size() - 1);
+		hidden[pick]->setDetected(true);
+		hidden.erase(hidden.begin() + pick);
 	}
 	return found;
 }

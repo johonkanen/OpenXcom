@@ -59,6 +59,7 @@ private:
 	std::string _finalSiteResearch;
 	std::map<std::string, std::string> _ruins;
 	int _ruinCount = 0, _ruinSightRange = 1000;
+	std::vector<int> _ruinRevealCount;
 	std::string _ruinFoundAlert, _ruinCaptureEvent, _ruinRevealEvent;
 	std::string _pyramidMission, _pyramidDeployment, _pyramidResearch;
 	std::vector<std::string> _pyramidRanks;
@@ -101,7 +102,9 @@ public:
 	const std::string &getRuinFoundAlert() const { return _ruinFoundAlert; }
 	/// The event when a craft with a crew reaches such a ruin (its items are the loot).
 	const std::string &getRuinCaptureEvent() const { return _ruinCaptureEvent; }
-	/// The event when an interrogated alien gives the ruins away.
+	/// How many hidden ruins an interrogated alien gives away, at least and at most; empty: all of them.
+	const std::vector<int> &getRuinRevealCount() const { return _ruinRevealCount; }
+	/// The event when an interrogated alien gives ruins away.
 	const std::string &getRuinRevealEvent() const { return _ruinRevealEvent; }
 	/// The pyramid, one hidden and always guarded place that stays until it is won: its mission and deployment.
 	const std::string &getPyramidMission() const { return _pyramidMission; }

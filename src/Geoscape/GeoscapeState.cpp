@@ -1675,7 +1675,7 @@ void GeoscapeState::findRuins()
 }
 
 /**
- * Exodus: an alien was interrogated on the second world: it tells where the ruins are, some ranks where the pyramid
+ * Exodus: an alien was interrogated on the second world: it tells where some ruins are, some ranks where the pyramid
  * is, and a commander where the final mission is and how to get its key.
  */
 void GeoscapeState::exodusInterrogated(const RuleResearch *research)
@@ -1686,7 +1686,7 @@ void GeoscapeState::exodusInterrogated(const RuleResearch *research)
 	const std::string rank = SavedGame::getExodusPrisonerRank(research, mod);
 	if (rank.empty()) return;
 	save->placeExodusRuins(mod);
-	if (save->revealExodusRuins() > 0)
+	if (save->revealExodusRuins(mod) > 0)
 	{
 		popup(new GeoscapeEventState(*mod->getEvent(mod->getExodus()->getRuinRevealEvent(), true)));
 	}
