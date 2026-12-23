@@ -138,6 +138,7 @@ private:
 	std::string _upgradeRace;
 	std::vector<std::tuple<size_t, std::string, std::string> > _alienRaceEvolution;
 	bool _noWeaponPile;
+	std::map<std::string, int> _placedItems; // fire-improvements: items lying somewhere on the map
 public:
 	/// Creates a blank Alien Deployment ruleset.
 	AlienDeployment(const std::string &type);
@@ -323,6 +324,8 @@ public:
 
 	/// Should items on the "weapon pile" be hidden from the player?
 	bool getNoWeaponPile() const { return _noWeaponPile; }
+	/// Gets the items (and how many) to put on random places of the map.
+	const std::map<std::string, int> &getPlacedItems() const { return _placedItems; }
 };
 
 // helper overloads for deserialization-only

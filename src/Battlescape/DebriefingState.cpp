@@ -1252,6 +1252,7 @@ void DebriefingState::prepareDebriefing()
 
 	// mission site disappears (even when you abort)
 	Ufo* ignoredUfo = nullptr;
+	MissionSite* pyramid = nullptr; // fire-improvements exodus: stays until it is won
 	for (auto msIt = save->getMissionSites()->begin(); msIt != save->getMissionSites()->end(); ++msIt)
 	{
 		MissionSite* ms = (*msIt);
@@ -1263,6 +1264,12 @@ void DebriefingState::prepareDebriefing()
 				ms->setUfo(nullptr);
 			}
 			_missionStatistics->alienRace = ms->getAlienRace();
+			if (ms->isPyramid())
+			{
+				ms->setInBattlescape(false);
+				pyramid = ms;
+				break;
+			}
 			delete ms;
 			save->getMissionSites()->erase(msIt);
 			break;
@@ -2190,11 +2197,16 @@ void DebriefingState::prepareDebriefing()
 
 	_missionStatistics->success = success;
 
-	// fire-improvements exodus: whoever comes back from the ruins, won or not, has seen where the final mission is
-	if (ruleDeploy && base && playersSurvived > 0 && save->isOnExodusWorld() && _game->getMod()->getExodus()
-		&& _game->getMod()->getExodus()->isRuin(ruleDeploy->getType()))
+	// fire-improvements exodus
+	if (pyramid && success)
 	{
-		save->findExodusFinalSite(_game->getMod());
+		auto* sites = save->getMissionSites();
+		sites->erase(std::find(sites->begin(), sites->end(), pyramid));
+		delete pyramid;
+	}
+	if (ruleDeploy && save->isOnExodusWorld() && _game->getMod()->getExodus() && _game->getMod()->getExodus()->isRuin(ruleDeploy->getType()))
+	{
+		save->setExodusRuinEntered(true);
 	}
 
 	if (success && ruleDeploy && base)

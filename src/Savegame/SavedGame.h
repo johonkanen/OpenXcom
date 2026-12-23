@@ -160,6 +160,9 @@ private:
 	int _daysPassed;
 	bool _onExodusWorld = false; // fire-improvements exodus: the campaign moved to the second world (Mars)
 	bool _exodusRuinsPlaced = false; // ...its hidden ruins are in _missionSites
+	bool _exodusPyramidPlaced = false, _exodusAlienBasePlaced = false; // ...so is its pyramid; its first alien base
+	bool _exodusRuinEntered = false; // ...X-COM has been in a ruin
+	int _exodusDay = -1;             // ...when it moved (daysPassed)
 	int _earthFallsDay = -1;     // ...and Earth falls on this day (daysPassed), which loses the game
 	int _vehiclesLost, _craftLostDogfight, _craftLostMission;
 	std::string _graphRegionToggles;
@@ -430,8 +433,18 @@ public:
 	void setOnExodusWorld(bool onExodusWorld) { _onExodusWorld = onExodusWorld; }
 	/// Exodus: the day (daysPassed) Earth falls and the game is lost, -1 = none.
 	int getEarthFallsDay() const { return _earthFallsDay; }
-	/// Exodus: hides the ruins on the second world, once per game.
+	/// Exodus: hides the ruins, the pyramid and an alien base on the second world, once per game.
 	void placeExodusRuins(const Mod *mod);
+	/// Exodus: the pyramid, null once it is won (or in a mod without one).
+	MissionSite *getExodusPyramid() const;
+	/// Exodus: is the final mission's key still neither researched nor in the stores?
+	bool isExodusKeyMissing(const Mod *mod) const;
+	/// Exodus: days since the exodus.
+	int getDaysSinceExodus() const { return _exodusDay < 0 ? 0 : _daysPassed - _exodusDay; }
+	void setExodusDay(int day) { _exodusDay = day; }
+	/// Exodus: has X-COM been in a ruin yet?
+	bool isExodusRuinEntered() const { return _exodusRuinEntered; }
+	void setExodusRuinEntered(bool entered) { _exodusRuinEntered = entered; }
 	/// Exodus: finds the ruins nobody has found yet, returns how many.
 	int revealExodusRuins();
 	/// Exodus: the final mission's place becomes known (once).
@@ -440,6 +453,10 @@ public:
 	bool isExodusInterrogationUseful(const RuleResearch *research, const Mod *mod) const;
 	/// Exodus: is this topic the interrogation of a live alien (or, of a live commander)?
 	static bool isExodusInterrogation(const RuleResearch *research, const Mod *mod, bool commander);
+	/// Exodus: the rank of the live alien this topic interrogates, empty if it is something else.
+	static std::string getExodusPrisonerRank(const RuleResearch *research, const Mod *mod);
+	/// Exodus: does this rank know where the pyramid is?
+	static bool isExodusPyramidRank(const std::string &rank, const Mod *mod);
 	void setEarthFallsDay(int day) { _earthFallsDay = day; }
 	/// Return the vehicles lost counter.
 	int getVehiclesLost() const { return _vehiclesLost; }

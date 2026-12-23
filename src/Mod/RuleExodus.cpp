@@ -43,7 +43,7 @@ RuleExodus::~RuleExodus()
  *     base: {facilities: [...]}  # the new base, like startingBase (facilities only)
  *     geoscapeBand: 7            # while on the exodus world, this geoscape palette band...
  *     geoscapeColors: [[r, g, b], ...] # ...has these colours (up to 16, brightest first)
- *     finalSiteResearch: STR_Y   # granted when ruins are entered or a commander is interrogated on the second world
+ *     finalSiteResearch: STR_Y   # granted when the pyramid is found or a commander is interrogated on the second world
  *     ruins:                     # places hidden at random on the second world, for crafts to find
  *       count: 8
  *       sites: {STR_MISSION: STR_DEPLOYMENT, ...} # what they are; their missions occupy one instead of adding a site
@@ -51,6 +51,19 @@ RuleExodus::~RuleExodus()
  *       foundAlert: STR_Z        # alert title for a ruin without aliens
  *       captureEvent: STR_E      # event when a crew lands at one without aliens: its items are the loot
  *       revealEvent: STR_F       # event when an alien interrogated on the second world gives them all away
+ *     pyramid:                   # one hidden place, always guarded, there until it is won
+ *       mission: STR_MISSION
+ *       deployment: STR_DEPLOYMENT
+ *       sightRange: 500
+ *       research: STR_R          # finds it
+ *       ranks: [STR_LIVE_LEADER] # live aliens of these ranks, interrogated on the second world, give it away
+ *     alienBase: {deployment: STR_ALIEN_BASE_ASSAULT, races: [STR_SECTOID]} # there from the start, hidden
+ *     finalSite: STR_DEPLOYMENT  # the final mission: no landing there until...
+ *     finalSiteKey: STR_K        # ...this is researched
+ *     finalSiteShielded: STR_M   # the message until then
+ *     commanderEvent: STR_G      # event when a commander is interrogated and the key is still missing
+ *     schedule:                  # events so many days after the exodus
+ *       - {day: 21, every: 30, event: STR_H, popup: false, untilRuins: false}
  */
 void RuleExodus::load(const YAML::YamlNodeReader& reader, Mod *mod)
 {
@@ -76,6 +89,37 @@ void RuleExodus::load(const YAML::YamlNodeReader& reader, Mod *mod)
 		ruins.tryRead("foundAlert", _ruinFoundAlert);
 		ruins.tryRead("captureEvent", _ruinCaptureEvent);
 		ruins.tryRead("revealEvent", _ruinRevealEvent);
+	}
+	if (const auto& pyramid = reader["pyramid"])
+	{
+		pyramid.tryRead("mission", _pyramidMission);
+		pyramid.tryRead("deployment", _pyramidDeployment);
+		pyramid.tryRead("sightRange", _pyramidSightRange);
+		pyramid.tryRead("research", _pyramidResearch);
+		pyramid.tryRead("ranks", _pyramidRanks);
+	}
+	if (const auto& alienBase = reader["alienBase"])
+	{
+		alienBase.tryRead("deployment", _alienBaseDeployment);
+		alienBase.tryRead("races", _alienBaseRaces);
+	}
+	reader.tryRead("finalSite", _finalSite);
+	reader.tryRead("finalSiteKey", _finalSiteKey);
+	reader.tryRead("finalSiteShielded", _finalSiteShielded);
+	reader.tryRead("commanderEvent", _commanderEvent);
+	if (const auto& schedule = reader["schedule"])
+	{
+		_schedule.clear();
+		for (const auto& e : schedule.children())
+		{
+			ExodusScheduleEntry entry;
+			e.tryRead("day", entry.day);
+			e.tryRead("every", entry.every);
+			e.tryRead("event", entry.event);
+			e.tryRead("popup", entry.popup);
+			e.tryRead("untilRuins", entry.untilRuins);
+			_schedule.push_back(entry);
+		}
 	}
 	if (const auto& globe = reader["globe"])
 	{

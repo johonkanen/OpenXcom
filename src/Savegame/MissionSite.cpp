@@ -54,6 +54,7 @@ void MissionSite::load(const YAML::YamlNodeReader& reader)
 	reader.tryRead("inBattlescape", _inBattlescape);
 	reader.tryRead("detected", _detected);
 	reader.tryRead("ruin", _ruin);
+	reader.tryRead("pyramid", _pyramid);
 	reader.tryRead("city", _city);
 	//_missionCustomDeploy loaded outside
 	reader.tryRead("ufoUniqueId", _ufoUniqueId);
@@ -80,9 +81,9 @@ void MissionSite::save(YAML::YamlNodeWriter writer) const
 	if (_inBattlescape)
 		writer.write("inBattlescape", _inBattlescape);
 	writer.write("detected", _detected);
-	if (_ruin)
+	if (_ruin || _pyramid)
 	{
-		writer.write("ruin", _ruin);
+		writer.write(_ruin ? "ruin" : "pyramid", true);
 		writer.write("city", _city);
 	}
 	if (_ufo)

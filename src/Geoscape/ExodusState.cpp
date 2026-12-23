@@ -280,6 +280,7 @@ Base *ExodusState::perform(Game *game)
 	save->setOnExodusWorld(true);
 	mod->setOnExodusWorld(true);
 	save->setEarthFallsDay(save->getDaysPassed() + days);
+	save->setExodusDay(save->getDaysPassed());
 	Log(LOG_INFO) << "Exodus: " << soldiers << " soldiers, " << crafts << " crafts, " << scientists << " scientists, " << engineers
 		<< " engineers moved; " << save->getRegions()->size() << " regions, " << save->getCountries()->size() << " countries paying "
 		<< save->getCountryFunding() << "; Earth falls in " << days << " days";

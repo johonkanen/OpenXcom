@@ -42,6 +42,7 @@ private:
 	std::string _race, _city;
 	bool _inBattlescape, _detected;
 	bool _ruin = false; // fire-improvements exodus: a place that was there all along, empty until aliens occupy it
+	bool _pyramid = false; // ...and the one that is always guarded, and there until it is won
 	Ufo* _ufo;
 	int _ufoUniqueId;
 public:
@@ -93,6 +94,12 @@ public:
 	void setRuin(bool ruin) { _ruin = ruin; }
 	/// Exodus: is this a ruin without aliens? It waits, hidden until found, and is captured without a battle.
 	bool isEmptyRuin() const { return _ruin && _race.empty(); }
+	/// Exodus: makes this the pyramid.
+	void setPyramid(bool pyramid) { _pyramid = pyramid; }
+	/// Exodus: is this the pyramid? It is guarded, and there until it is won.
+	bool isPyramid() const { return _pyramid; }
+	/// Exodus: a place that never expires and that nobody announces: a ruin without aliens or the pyramid.
+	bool isLastingPlace() const { return isEmptyRuin() || _pyramid; }
 	/// Gets the mission site's corresponding Ufo.
 	Ufo* getUfo() const { return _ufo; }
 	/// Sets the mission site's corresponding Ufo.
