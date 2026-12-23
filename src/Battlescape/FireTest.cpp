@@ -1679,8 +1679,27 @@ void testAlienIncendiaries(SavedBattleGame *save)
 	report(name, all, d.str());
 }
 
+/// Heavy_Laser_Auto_Shot: three Laser Rifle bursts fit in a full turn whatever the soldier's time units.
+void testLaserRifleBursts(SavedBattleGame *save)
+{
+	const std::string name = "laser_rifle_three_bursts";
+	const RuleItem *item = save->getMod()->getItem("STR_LASER_RIFLE", true);
+	int units = 0, fit = 0, lo = 999, hi = 0;
+	for (auto *u : *save->getUnits())
+	{
+		const int tu = u->getBaseStats()->tu, cost = u->getActionTUs(BA_AUTOSHOT, item).Time;
+		++units;
+		fit += 3 * cost <= tu;
+		lo = std::min(lo, tu);
+		hi = std::max(hi, tu);
+	}
+	report(name, units > 0 && fit == units, "auto shot " + std::to_string(item->getCostAuto().Time) + "%: three bursts fit for " + std::to_string(fit) + " of "
+		+ std::to_string(units) + " units (" + std::to_string(lo) + "-" + std::to_string(hi) + " TUs)");
+}
+
 void runStaticTests(SavedBattleGame *save)
 {
+	testLaserRifleBursts(save);
 	// big areas first, while the map still has plenty of open ground
 	testFireOutreachesHe(save); // 25 x 25: the biggest
 	testAlienIncendiaries(save);
