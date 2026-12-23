@@ -19,6 +19,7 @@
 #include "RuleExodus.h"
 #include "RuleGlobe.h"
 #include "Mod.h"
+#include "../Engine/Exception.h"
 
 namespace OpenXcom
 {
@@ -50,7 +51,8 @@ RuleExodus::~RuleExodus()
  *       sightRange: 1000         # nautical miles
  *       foundAlert: STR_Z        # alert title for a ruin without aliens
  *       captureEvent: STR_E      # event when a crew lands at one without aliens: its items are the loot
- *       revealEvent: STR_F       # event when an alien interrogated on the second world gives them all away
+ *       revealEvent: STR_F       # event when an alien interrogated on the second world gives some away
+ *       revealCount: [1, 2]      # how many (min, max), picked at random; all of them if not set
  *     pyramid:                   # one hidden place, always guarded, there until it is won
  *       mission: STR_MISSION
  *       deployment: STR_DEPLOYMENT
@@ -89,6 +91,11 @@ void RuleExodus::load(const YAML::YamlNodeReader& reader, Mod *mod)
 		ruins.tryRead("foundAlert", _ruinFoundAlert);
 		ruins.tryRead("captureEvent", _ruinCaptureEvent);
 		ruins.tryRead("revealEvent", _ruinRevealEvent);
+		ruins.tryRead("revealCount", _ruinRevealCount);
+		if (!_ruinRevealCount.empty() && (_ruinRevealCount.size() != 2 || _ruinRevealCount[0] < 1 || _ruinRevealCount[1] < _ruinRevealCount[0]))
+		{
+			throw Exception("exodus: ruins: revealCount must be [min, max], at least 1.");
+		}
 	}
 	if (const auto& pyramid = reader["pyramid"])
 	{

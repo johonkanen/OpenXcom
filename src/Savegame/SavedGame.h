@@ -445,8 +445,8 @@ public:
 	/// Exodus: has X-COM been in a ruin yet?
 	bool isExodusRuinEntered() const { return _exodusRuinEntered; }
 	void setExodusRuinEntered(bool entered) { _exodusRuinEntered = entered; }
-	/// Exodus: finds the ruins nobody has found yet, returns how many.
-	int revealExodusRuins();
+	/// Exodus: finds some of the ruins nobody has found yet, returns how many.
+	int revealExodusRuins(const Mod *mod);
 	/// Exodus: the final mission's place becomes known (once).
 	bool findExodusFinalSite(const Mod *mod);
 	/// Exodus: can interrogating this live alien still tell where something is on the second world?
