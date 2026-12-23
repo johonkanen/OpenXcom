@@ -51,6 +51,11 @@
 #include "../Mod/RuleUfo.h"
 #include "../Mod/RuleCraft.h"
 #include "../Mod/RuleTerrain.h"
+#include "../Savegame/AlienBase.h"
+#include "../Mod/RuleExodus.h"
+#include "../Mod/AlienRace.h"
+#include "../Mod/UfoTrajectory.h"
+#include "../Engine/Collections.h"
 #include "../Savegame/BaseFacility.h"
 #include "../Savegame/Transfer.h"
 #include "../Mod/RuleBaseFacility.h"
@@ -140,6 +145,8 @@ struct Runner
 	bool mars = false;         // -fireMars 1: Mars_Ruins campaign chain (site spawning, research gates, bounties, the 2-stage pyramid)
 	std::string marsStep;      // which Mars battle is running: ruins, pyramid
 	bool marsVaultSeen = false;
+	bool marsRetreat = false;  // leave the next Mars battle by retreat, a soldier carrying the tablet
+	int marsTablets = 0;       // glyph tablets on the map of that battle
 	GeoscapeState *marsGeo = nullptr; // the geoscape under the Mars battles
 	int marsFrames = 0;
 	bool marsGeoCenter = false;
@@ -2472,7 +2479,7 @@ std::vector<MissionSite*> martianSites(SavedGame *save)
 {
 	std::vector<MissionSite*> v;
 	for (auto *site : *save->getMissionSites())
-		if (site->getRules()->getType().rfind("STR_MARTIAN_", 0) == 0 && !site->isEmptyRuin()) v.push_back(site);
+		if (site->getRules()->getType().rfind("STR_MARTIAN_", 0) == 0 && !site->isLastingPlace()) v.push_back(site);
 	return v;
 }
 
@@ -2587,7 +2594,7 @@ void startMars(Game *game)
 	for (const auto *r : cydonia->getDependencies())
 	{
 		deps << " " << r->getName();
-		keyNeeded |= r->getName() == "STR_CYDONIA_SHIELD_KEY";
+		keyNeeded |= r->getName() == "STR_MARTIAN_KEYSTONE";
 	}
 	const bool shortcut = !mod->getResearch("STR_COMMANDER_PLUS", true)->getUnlocked().empty();
 	report("mars_cydonia_needs_key", keyNeeded && !shortcut, "Cydonia or Bust needs:" + deps.str() + "; a commander alone opens it on Earth: " + (shortcut ? "yes" : "no"));
@@ -2734,7 +2741,49 @@ std::vector<MissionSite*> emptyRuins(SavedGame *save, bool hiddenOnly)
 	return v;
 }
 
-/// The hidden ruins: placed once, found from the air, captured without a battle, given away by prisoners.
+/// Occupies a ruin as the schedule's 21st day does; null if none was.
+MissionSite *marsOccupy(Game *game, int days = 21)
+{
+	SavedGame *save = game->getSavedGame();
+	auto before = martianSites(save);
+	runner.marsGeo->exodusSchedule(days);
+	for (int i = 0; i < 50; ++i)
+		for (auto *mission : save->getAlienMissions())
+			if (mission->getRules().getType().rfind("STR_MARTIAN_", 0) == 0) mission->think(*game, *runner.marsGeo->getGlobe());
+	for (auto *site : martianSites(save))
+		if (std::find(before.begin(), before.end(), site) == before.end()) return site;
+	return nullptr;
+}
+
+int stores(Game *game, const char *item)
+{
+	auto m = itemCounts(game->getSavedGame()->getBases()->front()->getStorageItems());
+	return m.count(item) ? m[item] : 0;
+}
+
+/// Stores and transfers.
+int owned(Game *game, const char *item)
+{
+	int n = stores(game, item);
+	for (auto *t : *game->getSavedGame()->getBases()->front()->getTransfers())
+		if (t->getType() == TRANSFER_ITEM && t->getItems()->getType() == item) n += t->getQuantity();
+	return n;
+}
+
+void clearOwned(Game *game, const char *item)
+{
+	Base *base = game->getSavedGame()->getBases()->front();
+	auto &transfers = *base->getTransfers();
+	for (auto it = transfers.begin(); it != transfers.end();)
+	{
+		if ((*it)->getType() == TRANSFER_ITEM && (*it)->getItems()->getType() == item) { delete *it; it = transfers.erase(it); }
+		else ++it;
+	}
+	const int n = stores(game, item);
+	if (n) base->getStorageItems()->removeItem(game->getMod()->getItem(item, true), n);
+}
+
+/// The hidden places: placed once, found from the air, given away by prisoners; the shield and the schedule.
 void marsRuins(Game *game)
 {
 	Mod *mod = game->getMod();
@@ -2742,6 +2791,7 @@ void marsRuins(Game *game)
 	GeoscapeState *gs = runner.marsGeo;
 	Base *base = save->getBases()->front();
 	const RuleResearch *finalSite = mod->getResearch("STR_CYDONIA_OR_BUST", true);
+	auto known = [&] { return save->isResearched(finalSite, false); };
 
 	int containment = 0;
 	for (auto *f : *base->getFacilities()) containment += f->getRules()->getType() == "STR_ALIEN_CONTAINMENT" && f->getBuildTime() == 0;
@@ -2750,16 +2800,27 @@ void marsRuins(Game *game)
 	gs->findRuins();
 	gs->findRuins();
 	auto ruins = emptyRuins(save, true);
+	MissionSite *pyramid = save->getExodusPyramid();
+	AlienBase *alienBase = save->getAlienBases()->empty() ? nullptr : save->getAlienBases()->front();
+	report("mars_places", pyramid && !pyramid->getDetected() && !pyramid->getAlienRace().empty() && save->getAlienBases()->size() == 1
+		&& !alienBase->isDiscovered() && save->getDaysSinceExodus() == 0,
+		std::string("hidden once: the pyramid ") + (pyramid ? siteText(pyramid) : "missing") + "; alien bases " + std::to_string(save->getAlienBases()->size())
+		+ (alienBase ? ", " + alienBase->getAlienRace() : ""));
+	if (!pyramid || !alienBase || ruins.empty()) return;
 	double closest = 10;
 	bool named = true;
 	std::ostringstream where;
-	for (auto *a : ruins)
+	std::vector<Target*> places(ruins.begin(), ruins.end());
+	places.push_back(pyramid);
+	places.push_back(alienBase);
+	for (auto *a : places)
 	{
 		where << " (" << std::lround(a->getLongitude() * 180 / M_PI) << ", " << std::lround(a->getLatitude() * 180 / M_PI) << ")";
-		named &= !a->getCity().empty() && a->getMarker() == -1;
-		for (auto *b : ruins) if (a != b) closest = std::min(closest, a->getDistance(b));
+		named &= a->getMarker() == -1;
+		for (auto *b : places) if (a != b) closest = std::min(closest, a->getDistance(b));
 	}
-	report("mars_ruins_hidden", ruins.size() == 8 && closest > 0.2 && named, std::to_string(ruins.size()) + " ruins hidden once, closest pair "
+	for (auto *a : ruins) named &= !a->getCity().empty();
+	report("mars_ruins_hidden", ruins.size() == 8 && closest > 0.2 && named, std::to_string(ruins.size()) + " ruins, the pyramid and the base hidden, closest pair "
 		+ std::to_string(std::lround(closest * 180 / M_PI)) + " degrees:" + where.str());
 
 	save->save("mars_ruins_test.sav", mod);
@@ -2769,81 +2830,167 @@ void marsRuins(Game *game)
 		check.placeExodusRuins(mod);
 		auto again = emptyRuins(&check, true);
 		report("mars_ruins_save", again.size() == 8 && again.front()->getCity() == ruins.front()->getCity()
-			&& std::fabs(again.front()->getLongitude() - ruins.front()->getLongitude()) < 1e-6, std::to_string(again.size()) + " hidden ruins after a reload");
+			&& std::fabs(again.front()->getLongitude() - ruins.front()->getLongitude()) < 1e-6
+			&& check.getExodusPyramid() && !check.getExodusPyramid()->getDetected() && check.getExodusPyramid()->getAlienRace() == pyramid->getAlienRace()
+			&& check.getAlienBases()->size() == 1, std::to_string(again.size()) + " hidden ruins, the pyramid and " + std::to_string(check.getAlienBases()->size()) + " alien base after a reload");
 	}
 
-	for (int i = 0; i < 1000; ++i) gs->processMissionSite(ruins.front());
+	for (int i = 0; i < 1000; ++i) { gs->processMissionSite(ruins.front()); gs->processMissionSite(pyramid); }
 	Craft *craft = runner.assaultCraft;
 	const std::string status = craft->getStatus();
 	const double lon = craft->getLongitude(), lat = craft->getLatitude();
-	craft->setLongitude(ruins.front()->getLongitude());
-	craft->setLatitude(ruins.front()->getLatitude());
-	for (int i = 0; i < 50; ++i) gs->findRuins();
+	auto fly = [&](const Target *over, double awayNm)
+	{
+		craft->setLongitude(over->getLongitude());
+		craft->setLatitude(over->getLatitude() + (over->getLatitude() > 0 ? -1 : 1) * awayNm / 60 * M_PI / 180);
+		for (int i = 0; i < 60; ++i) gs->findRuins();
+	};
+	fly(ruins.front(), 0);
 	const bool grounded = !ruins.front()->getDetected();
 	craft->setStatus("STR_OUT");
 	craft->setDestination(base);
-	for (int i = 0; i < 50; ++i) gs->findRuins();
+	fly(ruins.front(), 0);
 	const bool seen = ruins.front()->getDetected();
 	const size_t left = emptyRuins(save, true).size();
-	report("mars_ruins_found", grounded && seen && left >= 5, std::string("a craft over a ruin sees it: in the hangar ") + (grounded ? "no" : "yes")
-		+ ", flying home over it " + (seen ? "yes" : "no") + "; still hidden " + std::to_string(left));
+	fly(pyramid, 700);
+	const bool pyramidFar = pyramid->getDetected(), knownBefore = known();
+	fly(pyramid, 200);
+	const bool pyramidNear = pyramid->getDetected(), knownAfter = known();
+	fly(alienBase, 200);
+	const bool baseSeen = alienBase->isDiscovered();
+	report("mars_found_flying", grounded && seen && left >= 5 && !pyramidFar && pyramidNear && baseSeen && !knownBefore && knownAfter,
+		std::string("over a ruin: seen from the hangar ") + (grounded ? "no" : "yes") + ", flying " + (seen ? "yes" : "no") + "; the pyramid from 700 nm "
+		+ (pyramidFar ? "yes" : "no") + ", from 200 nm " + (pyramidNear ? "yes" : "no") + "; the alien base " + (baseSeen ? "yes" : "no")
+		+ "; Cydonia known before the pyramid " + (knownBefore ? "yes" : "no") + ", after " + (knownAfter ? "yes" : "no"));
 
+	// capture of an empty ruin
+	pyramid->setDetected(false);
+	save->removeDiscoveredResearch(finalSite);
 	craft->setDestination(ruins.front());
 	const auto before = itemCounts(base->getStorageItems());
 	gs->captureRuin(ruins.front(), craft);
-	std::map<std::string, int> loot;
-	for (auto *t : *base->getTransfers()) if (t->getType() == TRANSFER_ITEM) loot[t->getItems()->getType()] += t->getQuantity();
-	for (const auto &pair : itemCounts(base->getStorageItems())) if (pair.second > (before.count(pair.first) ? before.at(pair.first) : 0)) loot[pair.first] += pair.second - (before.count(pair.first) ? before.at(pair.first) : 0);
 	std::ostringstream got;
 	bool weapon = false;
-	for (const auto &pair : loot)
+	for (const auto &type : mod->getItemsList())
 	{
-		got << " " << pair.second << " " << pair.first << ",";
-		weapon |= mod->getItem(pair.first, true)->getBattleType() == BT_FIREARM;
+		const int n = owned(game, type.c_str()) - (before.count(type) ? before.at(type) : 0);
+		if (n <= 0) continue;
+		got << " " << n << " " << type << ",";
+		weapon |= mod->getItem(type, true)->getBattleType() == BT_FIREARM;
 	}
-	report("mars_ruins_captured", emptyRuins(save, false).size() == 7 && !save->getSavedBattle() && loot["STR_ALIEN_ALLOYS"] >= 30 && weapon
-		&& save->isResearched(finalSite, false) && !save->getGeoscapeEvents().empty(),
-		"no battle; loot:" + got.str() + " Cydonia known: " + (save->isResearched(finalSite, false) ? "yes" : "no") + ", events coming " + std::to_string(save->getGeoscapeEvents().size()));
+	report("mars_ruins_captured", emptyRuins(save, false).size() == 7 && !save->getSavedBattle() && owned(game, "STR_ALIEN_ALLOYS") >= 30 && weapon
+		&& owned(game, "STR_MARTIAN_GLYPH_TABLET") == 1 && !known() && save->isExodusRuinEntered(),
+		"no battle; loot:" + got.str() + " Cydonia known: " + (known() ? "yes" : "no"));
+	clearOwned(game, "STR_MARTIAN_GLYPH_TABLET");
 	for (auto *t : *base->getTransfers()) delete t;
 	base->getTransfers()->clear();
-	for (const auto &pair : loot) if (base->getStorageItems()->getItem(mod->getItem(pair.first)) > (before.count(pair.first) ? before.at(pair.first) : 0))
-		base->getStorageItems()->removeItem(mod->getItem(pair.first), pair.second);
+
+	// route A: the tablet researched finds the pyramid
+	const RuleResearch *tablet = mod->getResearch("STR_MARTIAN_GLYPH_TABLET", true);
+	craft->setStatus("STR_READY");
+	gs->findRuins();
+	const bool noTablet = pyramid->getDetected();
+	research(game, "STR_MARTIAN_GLYPH_TABLET");
+	gs->findRuins();
+	report("mars_tablet_finds_pyramid", !noTablet && pyramid->getDetected() && known(), std::string("the pyramid known without the tablet ") + (noTablet ? "yes" : "no")
+		+ ", with it studied " + (pyramid->getDetected() ? "yes" : "no") + "; Cydonia known " + (known() ? "yes" : "no"));
+	save->removeDiscoveredResearch(tablet);
 
 	// interrogations, of kinds already studied on Earth
-	save->removeDiscoveredResearch(finalSite);
 	auto offered = [&](const char *name)
 	{
 		std::vector<RuleResearch*> v;
 		save->getAvailableResearchProjects(v, mod, base);
 		return std::any_of(v.begin(), v.end(), [&](const RuleResearch *x) { return x->getName() == name; });
 	};
-	const char *soldier = "STR_SECTOID_SOLDIER", *commander = "STR_SECTOID_COMMANDER";
+	const char *keystone = "STR_MARTIAN_KEYSTONE";
 	research(game, "STR_ALIEN_ORIGINS");
-	for (const char *name : { soldier, commander })
+	const char *kinds[] = { "STR_SECTOID_SOLDIER", "STR_SECTOID_NAVIGATOR", "STR_SECTOID_LEADER", "STR_SECTOID_COMMANDER" };
+	for (const char *name : kinds)
 	{
-		research(game, name);
+		for (int i = 0; i < 60; ++i) research(game, name); // everything a kind can tell on Earth
 		base->getStorageItems()->addItem(mod->getItem(name, true), 1);
 	}
-	const bool offered1 = offered(soldier), offeredC1 = offered(commander);
-	gs->exodusInterrogated(mod->getResearch("STR_LASER_WEAPONS", true));
-	const size_t hidden0 = emptyRuins(save, true).size();
-	gs->exodusInterrogated(mod->getResearch(soldier, true));
-	const size_t hidden1 = emptyRuins(save, true).size();
-	const bool offered2 = offered(soldier), offeredC2 = offered(commander), known1 = save->isResearched(finalSite, false);
-	gs->exodusInterrogated(mod->getResearch(commander, true));
-	const bool known2 = save->isResearched(finalSite, false), offeredC3 = offered(commander);
-	std::ostringstream w;
-	w << "hidden before " << hidden0 << ", after a soldier " << hidden1 << "; soldier offered again " << offered1 << " then " << offered2
-		<< "; commander offered " << offeredC1 << offeredC2 << offeredC3 << "; Cydonia known after soldier " << known1 << ", after commander " << known2;
-	report("mars_interrogations", hidden0 > 0 && hidden1 == 0 && offered1 && !offered2 && offeredC1 && offeredC2 && !offeredC3 && !known1 && known2, w.str());
-	for (const char *name : { soldier, commander }) base->getStorageItems()->removeItem(mod->getItem(name, true), 1);
-	save->removeDiscoveredResearch(finalSite); // the battle below must find it again
-	const size_t shown = gs->dropPopups();
-	report("mars_ruins_popups", shown == 3, "popups for a ruin found, captured and the rest revealed: " + std::to_string(shown));
+	for (const char *name : kinds)
+	{
+		for (auto *ruin : emptyRuins(save, false)) ruin->setDetected(false);
+		pyramid->setDetected(false);
+		save->removeDiscoveredResearch(finalSite);
+		clearOwned(game, keystone);
+		const std::string rank = SavedGame::getExodusPrisonerRank(mod->getResearch(name, true), mod);
+		const bool leader = rank == "STR_LIVE_NAVIGATOR" || rank == "STR_LIVE_LEADER", commander = rank == "STR_LIVE_COMMANDER";
+		const bool offeredBefore = offered(name);
+		gs->exodusInterrogated(mod->getResearch(name, true));
+		const bool offeredAfter = offered(name);
+		const bool more = save->hasUndiscoveredGetOneFree(mod->getResearch(name, true), true); // stock: it can still tell something else
+		const size_t hidden = emptyRuins(save, true).size();
+		const int keys = owned(game, keystone);
+		const bool ok = hidden == 0 && pyramid->getDetected() == leader && known() == (leader || commander) && keys == (commander ? 1 : 0) && offeredBefore && offeredAfter == more;
+		report(std::string("mars_interrogate_") + rank, ok, std::string(name) + ": ruins still hidden " + std::to_string(hidden) + ", pyramid found " + (pyramid->getDetected() ? "yes" : "no")
+			+ ", Cydonia known " + (known() ? "yes" : "no") + ", keystones " + std::to_string(keys) + "; offered before " + (offeredBefore ? "yes" : "no") + ", after " + (offeredAfter ? "yes" : "no"));
+	}
+	for (const char *name : kinds) base->getStorageItems()->removeItem(mod->getItem(name, true), 1);
+	clearOwned(game, keystone);
+
+	// the shield
+	{
+		MissionSite cydonia(mod->getAlienMission("STR_MARS_CYDONIA_MISSION", true), mod->getDeployment("STR_MARS_CYDONIA_LANDING", true), nullptr);
+		craft->setStatus("STR_OUT");
+		craft->setDestination(&cydonia);
+		const bool closed = gs->isShielded(&cydonia, craft), home = craft->getDestination() == base;
+		const bool other = gs->isShielded(pyramid, craft);
+		research(game, keystone);
+		craft->setDestination(&cydonia);
+		const bool open = !gs->isShielded(&cydonia, craft) && craft->getDestination() == &cydonia;
+		save->removeDiscoveredResearch(mod->getResearch(keystone, true));
+		craft->setDestination(0);
+		report("mars_shield", closed && home && open && !other, std::string("Cydonia without the keystone: turned back ") + (closed && home ? "yes" : "no")
+			+ ", with it researched: open " + (open ? "yes" : "no") + "; the pyramid shielded " + (other ? "yes" : "no"));
+	}
+
+	// the schedule
+	{
+		std::ostringstream days[2];
+		for (int entered = 0; entered < 2; ++entered)
+			for (int day = 0; day <= 110; ++day)
+				for (const auto &e : mod->getExodus()->getSchedule())
+					if (e.isDue(day) && !(e.untilRuins && entered)) days[entered] << " " << day << (e.event == "STR_MARS_RUINS_OCCUPIED" ? "r" : e.popup ? "w" : "a");
+		save->setExodusRuinEntered(false);
+		gs->dropPopups();
+		gs->exodusSchedule(35);
+		const size_t warned = gs->dropPopups();
+		gs->exodusSchedule(42);
+		for (int i = 0; i < 3; ++i)
+			for (size_t m = 0; m < save->getAlienMissions().size(); ++m)
+				if (save->getAlienMissions()[m]->getRules().getType() == "STR_MARS_BASE_ATTACK") save->getAlienMissions()[m]->think(*game, *gs->getGlobe());
+		std::string ship = "none";
+		bool atBase = false, commander = false;
+		for (auto *ufo : *save->getUfos())
+		{
+			if (ufo->getMission()->getRules().getType() != "STR_MARS_BASE_ATTACK") continue;
+			ship = ufo->getRules()->getType() + ", " + ufo->getAlienRace();
+			atBase = ufo->getDistance(base) < 0.02 && ufo->getTrajectory().getID() == UfoTrajectory::RETALIATION_ASSAULT_RUN;
+			const Unit *first = mod->getUnit(mod->getAlienRace(ufo->getAlienRace(), true)->getMember(0));
+			const auto &force = *mod->getDeployment("STR_BASE_DEFENSE", true)->getDeploymentData();
+			for (const auto &d : force) commander |= d.alienRank == 0 && d.lowQty > 0 && first && first->getRank() == "STR_LIVE_COMMANDER";
+		}
+		Collections::deleteIf(*save->getUfos(), [](Ufo *u) { return u->getMission()->getRules().getType() == "STR_MARS_BASE_ATTACK"; });
+		Collections::deleteIf(save->getAlienMissions(), [](AlienMission *m) { return m->getRules().getType() == "STR_MARS_BASE_ATTACK"; });
+		save->setExodusRuinEntered(true);
+		gs->exodusSchedule(35);
+		const size_t warnedLater = gs->dropPopups();
+		report("mars_schedule", days[0].str() == " 21r 35w 42a 51r 65w 72a 81r 95w 102a" && days[1].str() == " 21r 51r 81r" && warned == 1 && warnedLater == 0,
+			"no ruin entered:" + days[0].str() + "; entered:" + days[1].str() + " (r ruin occupied, w warning, a attack); warnings shown " + std::to_string(warned) + " and " + std::to_string(warnedLater));
+		report("mars_base_attack", atBase && commander, "the attack: " + ship + ", at the base " + (atBase ? "yes" : "no") + ", with a commander " + (commander ? "yes" : "no"));
+	}
+
+	pyramid->setDetected(false);
+	save->removeDiscoveredResearch(finalSite);
 	craft->setDestination(0);
 	craft->setLongitude(lon);
 	craft->setLatitude(lat);
 	craft->setStatus(status);
+	gs->dropPopups();
 }
 
 void marsAfterExodus(Game *game)
@@ -2857,9 +3004,6 @@ void marsAfterExodus(Game *game)
 
 	std::vector<MissionSite*> added;
 	std::string missions = marsMonth(game, gs, added);
-	MissionSite *ruins = added.size() == 1 ? added.front() : nullptr;
-	const std::string rd = ruins ? ruins->getDeployment()->getType() : "";
-	Region *where = ruins ? save->locateRegion(*ruins) : nullptr;
 	bool patrols = false, terror = false;
 	for (auto *mission : save->getAlienMissions())
 	{
@@ -2867,28 +3011,23 @@ void marsAfterExodus(Game *game)
 		if (mission->getRules().getType() == "STR_ALIEN_RESEARCH") patrols |= r && r->isOnMars();
 		if (mission->getRules().getType() == "STR_ALIEN_TERROR") terror = true;
 	}
-	report("mars_ruins_occupied", emptyRuins(save, false).size() == 6, "empty ruins after the aliens' month: " + std::to_string(emptyRuins(save, false).size()) + " of 7");
-	report("mars_ruins_spawn", ruins && !ruins->getDetected() && (rd == "STR_MARS_RUINS_MU" || rd == "STR_MARS_RUINS_ATLAN") && !ruins->getCity().empty()
-		&& where && where->getRules()->isOnMars()
-		&& ruins->getSecondsRemaining() >= 240 * 3600 && ruins->getSecondsRemaining() <= 336 * 3600 && !ruins->getAlienRace().empty(),
-		"on Mars: missions" + missions + "; " + std::to_string(added.size()) + " new site(s)" + (ruins ? ": " + siteText(ruins) : "")
-		+ (where ? " in " + where->getRules()->getType() : ""));
-	report("mars_missions_on_mars", patrols && !terror, std::string("UFO patrols over Mars ") + (patrols ? "yes" : "no") + ", terror on Earth " + (terror ? "yes" : "no"));
+	report("mars_missions_on_mars", patrols && !terror && added.empty(), std::string("a new month: UFO patrols over Mars ") + (patrols ? "yes" : "no") + ", terror on Earth " + (terror ? "yes" : "no")
+		+ ", Martian sites " + std::to_string(added.size()));
 
-	// the ruins battle: the debriefing must hand over a glyph tablet
+	MissionSite *ruins = marsOccupy(game);
+	const std::string rd = ruins ? ruins->getDeployment()->getType() : "";
+	report("mars_ruins_occupied", ruins && !ruins->getDetected() && emptyRuins(save, false).size() == 6 && (rd == "STR_MARS_RUINS_MU" || rd == "STR_MARS_RUINS_ATLAN")
+		&& ruins->getSecondsRemaining() >= 240 * 3600 && ruins->getSecondsRemaining() <= 336 * 3600 && !ruins->getAlienRace().empty(),
+		"day 21: " + (ruins ? siteText(ruins) : std::string("nothing")) + "; empty ruins left " + std::to_string(emptyRuins(save, false).size()) + " of 7");
 	if (!ruins)
 	{
 		finishAssault(game);
 		return;
 	}
 	ruins->setDetected(true);
-	marsBattle(game, ruins, "ruins");
-}
-
-int stores(Game *game, const char *item)
-{
-	auto m = itemCounts(game->getSavedGame()->getBases()->front()->getStorageItems());
-	return m.count(item) ? m[item] : 0;
+	save->setExodusRuinEntered(false);
+	runner.marsRetreat = true;
+	marsBattle(game, ruins, "ruins_retreat");
 }
 
 void marsGeoThink(Game *game)
@@ -2902,49 +3041,61 @@ void marsGeoThink(Game *game)
 		finishAssault(game);
 		return;
 	}
-	std::vector<MissionSite*> added;
+	gs->dropPopups();
+	const int tablets = stores(game, "STR_MARTIAN_GLYPH_TABLET");
+	MissionSite *pyramid = save->getExodusPyramid();
+	if (runner.marsStep == "ruins_retreat")
+	{
+		report("mars_retreat_with_tablet", runner.marsTablets == 1 && tablets == 1 && martianSites(save).empty() && save->isExodusRuinEntered(),
+			"tablets on the map " + std::to_string(runner.marsTablets) + ", in the stores after a retreat with a soldier carrying it " + std::to_string(tablets));
+		clearOwned(game, "STR_MARTIAN_GLYPH_TABLET");
+		MissionSite *ruins = marsOccupy(game, 51);
+		if (!ruins)
+		{
+			report("mars_ruins_again", false, "day 51: no ruin occupied");
+			finishAssault(game);
+			return;
+		}
+		ruins->setDetected(true);
+		marsBattle(game, ruins, "ruins");
+		return;
+	}
 	if (runner.marsStep == "ruins")
 	{
-		const int tablets = stores(game, "STR_MARTIAN_GLYPH_TABLET");
-		report("mars_ruins_bounty", tablets == 1 && martianSites(save).empty(), "glyph tablets in the stores after the ruins: " + std::to_string(tablets)
-			+ ", Martian sites left " + std::to_string(martianSites(save).size()));
-		const bool known = save->isResearched(game->getMod()->getResearch("STR_CYDONIA_OR_BUST", true), false);
-		report("mars_ruins_attack_finds_cydonia", known, std::string("Cydonia known after the battle in the ruins: ") + (known ? "yes" : "no"));
-		std::string missions = marsMonth(game, gs, added);
-		bool pyramid = false;
-		for (auto *s : added) pyramid |= s->getDeployment()->getType() == "STR_MARS_PYRAMID_P1";
-		report("mars_no_pyramid_before_tablet", !pyramid, "next month, tablet not yet studied: missions" + missions);
+		report("mars_ruins_bounty", runner.marsTablets == 1 && tablets == 1 && martianSites(save).empty(), "tablets on the map " + std::to_string(runner.marsTablets)
+			+ ", in the stores after the win " + std::to_string(tablets) + "; Martian sites left " + std::to_string(martianSites(save).size()));
 		research(game, "STR_MARTIAN_GLYPH_TABLET");
-		missions = marsMonth(game, gs, added);
-		MissionSite *pyr = nullptr;
-		std::ostringstream all;
-		for (auto *s : added)
+		gs->findRuins();
+		gs->dropPopups();
+		if (!pyramid || !pyramid->getDetected())
 		{
-			all << "; " << siteText(s);
-			if (s->getDeployment()->getType() == "STR_MARS_PYRAMID_P1") pyr = s;
+			report("mars_pyramid_found", false, "no pyramid after the tablet");
+			finishAssault(game);
+			return;
 		}
-		report("mars_pyramid_spawn", pyr != nullptr, "after the glyph tablet: missions" + missions + all.str());
-		if (!pyr)
+		runner.marsRetreat = true;
+		marsBattle(game, pyramid, "pyramid_retreat");
+		return;
+	}
+	if (runner.marsStep == "pyramid_retreat")
+	{
+		report("mars_pyramid_stays", pyramid && pyramid->getDetected() && !pyramid->isInBattlescape() && stores(game, "STR_MARTIAN_KEYSTONE") == 0,
+			std::string("after a retreat the pyramid is still on the map: ") + (pyramid && pyramid->getDetected() ? "yes" : "no"));
+		if (!pyramid)
 		{
 			finishAssault(game);
 			return;
 		}
-		pyr->setDetected(true);
-		marsBattle(game, pyr, "pyramid");
+		marsBattle(game, pyramid, "pyramid");
 		return;
 	}
 	// back from the pyramid
 	const int keystones = stores(game, "STR_MARTIAN_KEYSTONE");
-	report("mars_pyramid_bounty", keystones == 1 && runner.marsVaultSeen, "keystones in the stores after the pyramid: " + std::to_string(keystones)
-		+ (runner.marsVaultSeen ? ", via the vault" : ", vault stage never reached"));
+	report("mars_pyramid_bounty", keystones == 1 && runner.marsVaultSeen && !pyramid, "keystones in the stores after the pyramid: " + std::to_string(keystones)
+		+ (runner.marsVaultSeen ? ", via the vault" : ", vault stage never reached") + "; the pyramid is " + (pyramid ? "still there" : "gone"));
 	research(game, "STR_MARTIAN_KEYSTONE");
-	research(game, "STR_CYDONIA_SHIELD_KEY");
-	for (auto *site : martianSites(save)) site->setSecondsRemaining(0); // leave only what a new month brings
-	size_t before = martianSites(save).size();
-	std::string missions = marsMonth(game, gs, added);
-	report("mars_ruins_stop_after_key", added.empty(), "after the keystone and the shield key: " + std::to_string(added.size())
-		+ " new Martian site(s) (" + std::to_string(before) + " old ones still listed)");
 	// the aliens dig in on Mars: an alien base mission over a Mars region within a few months
+	std::vector<MissionSite*> added;
 	std::string baseRegion;
 	for (int month = 0; month < 12 && baseRegion.empty(); ++month)
 	{
@@ -3010,6 +3161,32 @@ void marsEndBattle(BattlescapeState *bs)
 	SavedBattleGame *save = bs->getGame()->getSavedGame()->getSavedBattle();
 	const std::string type = save->getMissionType();
 	int soldiers = 0, aliens = 0;
+	runner.marsTablets = 0;
+	BattleItem *tablet = nullptr;
+	for (auto *item : *save->getItems())
+		if (item->getRules()->getType() == "STR_MARTIAN_GLYPH_TABLET") { ++runner.marsTablets; tablet = item; }
+	if (runner.marsRetreat)
+	{
+		runner.marsRetreat = false;
+		int inExit = 0;
+		for (auto *u : *save->getUnits())
+		{
+			if (u->getOriginalFaction() != FACTION_PLAYER || u->isOut() || !u->isInExitArea(START_POINT)) continue;
+			++inExit;
+			if (tablet)
+			{
+				if (tablet->getTile()) tablet->getTile()->removeItem(tablet);
+				tablet->setTile(nullptr);
+				tablet->moveToOwner(u);
+				tablet = nullptr;
+			}
+		}
+		report("mars_battle_" + runner.marsStep, inExit > 0, type + ": retreating with " + std::to_string(inExit) + " soldiers aboard");
+		runner.phase = Phase::MarsGeo;
+		save->setAborted(true);
+		bs->finishBattle(true, type == "STR_MARS_PYRAMID_P1" ? 0 : inExit); // two stages: only the way down counts as the exit (AbortMissionState)
+		return;
+	}
 	for (auto *u : *save->getUnits())
 	{
 		if (u->getOriginalFaction() == FACTION_HOSTILE && !u->isOut()) { ++aliens; u->instaKill(); }
