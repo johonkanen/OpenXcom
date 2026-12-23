@@ -98,6 +98,8 @@ public:
 	void time5Seconds();
 	/// Trigger whenever 10 minutes pass.
 	void time10Minutes();
+	/// Test branch: forgets the popups waiting to be shown.
+	size_t dropPopups() { size_t n = _popups.size(); for (auto *p : _popups) delete p; _popups.clear(); return n; }
 	/// Exodus: a craft takes a ruin without aliens.
 	void captureRuin(MissionSite *ruin, Craft *craft);
 	/// Exodus: crafts look for hidden ruins.
