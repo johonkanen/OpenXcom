@@ -77,6 +77,7 @@
 #include "../Geoscape/GeoscapeState.h"
 #include "../Savegame/AlienMission.h"
 #include "../Geoscape/ExodusState.h"
+#include "../Geoscape/MonthlyReportState.h"
 #include "../Geoscape/Globe.h"
 #include "../Mod/RuleExodus.h"
 #include "../Mod/RuleEvent.h"
@@ -2553,6 +2554,12 @@ void startMars(Game *game)
 	Base *base = save->getBases()->front();
 	base->setName("Mars Test");
 	save->addMonth();
+	for (int i = 0; i < 3; ++i) // a campaign some months old: every monthly record has 4 entries
+	{
+		for (auto *r : *save->getRegions()) r->newMonth();
+		for (auto *c : *save->getCountries()) c->getActivityXcom().push_back(0), c->getActivityAlien().push_back(0), c->getFunding().push_back(c->getFunding().back());
+		save->monthlyFunding();
+	}
 	save->increaseDaysPassed();
 	base->setLongitude(358.5 * D);
 	base->setLatitude(52.5 * -D);
@@ -2674,6 +2681,22 @@ void marsExodusDone(Game *game, int offeredDays)
 	report("mars_exodus_deadline", expectDays == mod->getExodus()->getEarthDays() && save->getEarthFallsDay() == save->getDaysPassed() + expectDays,
 		"every country still with X-COM: Earth holds " + std::to_string(expectDays) + " days (earthDays " + std::to_string(mod->getExodus()->getEarthDays())
 		+ "), falls on day " + std::to_string(save->getEarthFallsDay()) + " (today " + std::to_string(save->getDaysPassed()) + ")");
+
+	// a month ends on Mars: scores and the monthly report read every record side by side
+	const size_t months = save->getFundsList().size();
+	bool records = true;
+	for (auto *r : *save->getRegions()) records &= r->getActivityXcom().size() == months && r->getActivityAlien().size() == months;
+	for (auto *c : *save->getCountries()) records &= c->getActivityXcom().size() == months && c->getActivityAlien().size() == months && c->getFunding().size() == months;
+	std::string monthEnd = "ok";
+	try
+	{
+		save->getCurrentScore(save->getMonthsPassed() + 1);
+		save->monthlyFunding();
+		MonthlyReportState monthReport(runner.marsGeo->getGlobe());
+		save->getCurrentScore(save->getMonthsPassed() + 1);
+	}
+	catch (const std::exception &e) { monthEnd = e.what(); }
+	report("mars_month_end", records && months == 4 && monthEnd == "ok", std::to_string(months) + " months of records, all as long: " + (records ? "yes" : "no") + "; score and monthly report: " + monthEnd);
 
 	// placed as the player would: by Olympus Mons
 	mars->setName("Olympus");
