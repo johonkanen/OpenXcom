@@ -1917,6 +1917,10 @@ int BattleUnit::damage(Position relative, int damage, const RuleDamageType *type
 			if (resistance > 0.0)
 			{
 				int burnTime = std::max(rand.generate(0, int(5.0f * resistance)), Mod::FIRE_MIN_BURN_TURNS);
+				if (burnTime > 0)
+				{
+					burnTime = std::max(1, burnTime + type->FireExtraTurns);
+				}
 				if (std::get<arg_fire>(args.data) < burnTime)
 				{
 					std::get<arg_fire>(args.data) = burnTime; // catch fire and burn

@@ -31,7 +31,7 @@ RuleDamageType::RuleDamageType() :
 	FixRadius(0), RandomType(DRT_STANDARD), ResistType(DT_NONE), FireBlastCalc(false),
 	IgnoreDirection(false), IgnoreSelfDestruct(false), IgnorePainImmunity(false), IgnoreNormalMoraleLose(false), IgnoreOverKill(false),
 	ArmorEffectiveness(1.0f), RadiusEffectiveness(0.0f), RadiusReduction(10.0f),
-	FireThreshold(1000), SmokeThreshold(1000),
+	FireThreshold(1000), FireExtraTurns(0), SmokeThreshold(1000),
 	ToHealth(1.0f), ToMana(0.0f), ToArmor(0.1f), ToArmorPre(0.0f), ToWound(1.0f), ToItem(0.0f), ToTile(0.5f), ToStun(0.25f), ToEnergy(0.0f), ToTime(0.0f), ToMorale(0.0f),
 	RandomHealth(false), RandomMana(false), RandomArmor(false), RandomArmorPre(false), RandomWound(true), RandomItem(false), RandomTile(false), RandomStun(true), RandomEnergy(false), RandomTime(false), RandomMorale(false),
 	TileDamageMethod(1), TileDamageLimit(-1)
@@ -171,6 +171,7 @@ void RuleDamageType::load(const YAML::YamlNodeReader& node)
 	reader.tryRead("RadiusReduction", RadiusReduction);
 
 	reader.tryRead("FireThreshold", FireThreshold);
+	reader.tryRead("FireExtraTurns", FireExtraTurns);
 	reader.tryRead("SmokeThreshold", SmokeThreshold);
 
 	reader.tryRead("ToHealth", ToHealth);

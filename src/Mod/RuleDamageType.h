@@ -71,6 +71,8 @@ struct RuleDamageType
 	float RadiusReduction;
 	/// Threshold of fire creation
 	int FireThreshold;
+	/// Extra turns that the tiles and units it sets alight keep burning.
+	int FireExtraTurns;
 	/// Threshold of smoke creation
 	int SmokeThreshold;
 

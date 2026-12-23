@@ -193,6 +193,7 @@ en-GB:
   RadiusEffectiveness: "Radius effectiveness"
   RadiusReduction: "Radius dmg reduction"
   FireThreshold: "Set-on-fire threshold"
+  FireExtraTurns: "Extra burning turns"
   SmokeThreshold: "Make smoke threshold"
 #
   ToArmorPre: "Armor pre-dmg mult."

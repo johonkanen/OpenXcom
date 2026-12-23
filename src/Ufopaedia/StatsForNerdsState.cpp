@@ -2071,6 +2071,7 @@ void StatsForNerdsState::initItemList()
 		addFloat(ss, rule->RadiusReduction, "RadiusReduction", ruleByResistType->RadiusReduction);
 
 		addInteger(ss, rule->FireThreshold, "FireThreshold", ruleByResistType->FireThreshold);
+		addInteger(ss, rule->FireExtraTurns, "FireExtraTurns", ruleByResistType->FireExtraTurns);
 		addInteger(ss, rule->SmokeThreshold, "SmokeThreshold", ruleByResistType->SmokeThreshold);
 
 		addFloatAsPercentage(ss, rule->ToArmorPre, "ToArmorPre", ruleByResistType->ToArmorPre);
