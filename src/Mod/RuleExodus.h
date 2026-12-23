@@ -65,6 +65,7 @@ private:
 	int _pyramidSightRange = 500;
 	std::string _alienBaseDeployment;
 	std::vector<std::string> _alienBaseRaces;
+	int _alienBaseSightRange = -1;
 	std::string _finalSite, _finalSiteKey, _finalSiteShielded, _commanderEvent;
 	std::vector<ExodusScheduleEntry> _schedule;
 public:
@@ -113,6 +114,8 @@ public:
 	/// The alien base that is there from the start, and the races it may have.
 	const std::string &getAlienBaseDeployment() const { return _alienBaseDeployment; }
 	const std::vector<std::string> &getAlienBaseRaces() const { return _alienBaseRaces; }
+	/// From how far a flying craft can spot a hidden alien base (nautical miles); the ruins' range unless set.
+	int getAlienBaseSightRange() const { return _alienBaseSightRange < 0 ? _ruinSightRange : _alienBaseSightRange; }
 	/// The final mission's deployment: no landing there (message) until the key is researched.
 	const std::string &getFinalSite() const { return _finalSite; }
 	const std::string &getFinalSiteKey() const { return _finalSiteKey; }
