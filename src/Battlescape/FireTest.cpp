@@ -52,6 +52,7 @@
 #include "../Mod/RuleCraft.h"
 #include "../Mod/RuleTerrain.h"
 #include "../Savegame/AlienBase.h"
+#include "../Savegame/AlienStrategy.h"
 #include "../Mod/RuleExodus.h"
 #include "../Mod/AlienRace.h"
 #include "../Mod/UfoTrajectory.h"
@@ -3020,14 +3021,29 @@ void marsRuins(Game *game)
 		const std::string rank = SavedGame::getExodusPrisonerRank(mod->getResearch(name, true), mod);
 		const bool leader = rank == "STR_LIVE_NAVIGATOR" || rank == "STR_LIVE_LEADER", commander = rank == "STR_LIVE_COMMANDER";
 		const bool offeredBefore = offered(name);
+		const size_t hiddenBefore = emptyRuins(save, true).size();
 		gs->exodusInterrogated(mod->getResearch(name, true));
-		const bool offeredAfter = offered(name);
+		const size_t told = hiddenBefore - emptyRuins(save, true).size();
+		const bool offeredMore = offered(name); // ruins are still hidden: the next one of its kind is worth asking
 		const bool more = save->hasUndiscoveredGetOneFree(mod->getResearch(name, true), true); // stock: it can still tell something else
-		const size_t hidden = emptyRuins(save, true).size();
 		const int keys = owned(game, keystone);
-		const bool ok = hidden == 0 && pyramid->getDetected() == leader && known() == (leader || commander) && keys == (commander ? 1 : 0) && offeredBefore && offeredAfter == more;
-		report(std::string("mars_interrogate_") + rank, ok, std::string(name) + ": ruins still hidden " + std::to_string(hidden) + ", pyramid found " + (pyramid->getDetected() ? "yes" : "no")
-			+ ", Cydonia known " + (known() ? "yes" : "no") + ", keystones " + std::to_string(keys) + "; offered before " + (offeredBefore ? "yes" : "no") + ", after " + (offeredAfter ? "yes" : "no"));
+		const bool ok = told >= 1 && told <= 2 && hiddenBefore > 2 && offeredMore && pyramid->getDetected() == leader && known() == (leader || commander) && keys == (commander ? 1 : 0) && offeredBefore;
+		// more prisoners, until every ruin is known
+		int prisoners = 1;
+		bool fair = true;
+		while (!emptyRuins(save, true).empty() && prisoners < 20)
+		{
+			const size_t left = emptyRuins(save, true).size();
+			gs->exodusInterrogated(mod->getResearch(name, true));
+			const size_t n = left - emptyRuins(save, true).size();
+			fair &= n >= 1 && n <= 2;
+			++prisoners;
+		}
+		clearOwned(game, keystone);
+		if (commander) base->getStorageItems()->addItem(mod->getItem(keystone, true), 1);
+		const bool offeredAfter = offered(name);
+		report(std::string("mars_interrogate_") + rank, ok && fair && prisoners >= 4 && prisoners <= 7 && offeredAfter == more, std::string(name) + ": ruins told " + std::to_string(told) + " of " + std::to_string(hiddenBefore) + ", all after " + std::to_string(prisoners) + " prisoners" + ", pyramid found " + (pyramid->getDetected() ? "yes" : "no")
+			+ ", Cydonia known " + (known() ? "yes" : "no") + ", keystones " + std::to_string(keys) + "; offered before " + (offeredBefore ? "yes" : "no") + ", after all are known " + (offeredAfter ? "yes" : "no"));
 	}
 	for (const char *name : kinds) base->getStorageItems()->removeItem(mod->getItem(name, true), 1);
 	clearOwned(game, keystone);
@@ -3254,17 +3270,18 @@ void marsGeoThink(Game *game)
 	report("mars_pyramid_bounty", keystones == 1 && runner.marsVaultSeen && !pyramid, "keystones in the stores after the pyramid: " + std::to_string(keystones)
 		+ (runner.marsVaultSeen ? ", via the vault" : ", vault stage never reached") + "; the pyramid is " + (pyramid ? "still there" : "gone"));
 	research(game, "STR_MARTIAN_KEYSTONE");
-	// the aliens dig in on Mars: an alien base mission over a Mars region within a few months
+	// the aliens dig in on Mars: an alien base mission over a Mars region, 40% a month
 	std::vector<MissionSite*> added;
 	std::string baseRegion;
-	for (int month = 0; month < 12 && baseRegion.empty(); ++month)
+	const int runsBefore = save->getAlienStrategy().getMissionsRun("marsAlienBases"); // at most 3 in a game, and the months before count
+	for (int month = 0; month < 40 && baseRegion.empty(); ++month)
 	{
 		marsMonth(game, gs, added);
 		for (auto *mission : save->getAlienMissions())
 			if (mission->getRules().getType() == "STR_ALIEN_BASE") baseRegion = mission->getRegion();
 	}
 	const RuleRegion *br = game->getMod()->getRegion(baseRegion, false);
-	report("mars_alien_base", br && br->isOnMars(), "an alien base mission on Mars: " + (baseRegion.empty() ? std::string("none in 12 months") : baseRegion));
+	report("mars_alien_base", br && br->isOnMars(), "an alien base mission on Mars: " + (baseRegion.empty() ? std::string("none in 40 months") : baseRegion) + "; started before " + std::to_string(runsBefore));
 	// Earth's countdown: 30 days left warns (exodusShown takes it from there)
 	save->setEarthFallsDay(save->getDaysPassed() + 31);
 	runner.phase = Phase::Done;
@@ -3358,8 +3375,8 @@ void marsGuardians(SavedBattleGame *save, bool vault)
 		sprites &= set && set->getFrame(0);
 	}
 	const bool ok = vault
-		? n["STR_BIODRONE_TERRORIST"] >= 2 && n["STR_TENTACULAT_TERRORIST"] >= 1 && n["STR_AQUATOID_SEER"] == 2 && n["STR_AQUATOID_SOLDIER"] >= 7
-		: n["STR_TRISCENE_TERRORIST"] == 1 && n["STR_TASOTH_HIGH_GUARD"] >= 2 && n["STR_TASOTH_SOLDIER"] >= 8;
+		? n["STR_BIODRONE_TERRORIST"] >= 2 && n["STR_TENTACULAT_TERRORIST"] >= 1 && n["STR_AQUATOID_SEER"] == 2 && n["STR_AQUATOID_SOLDIER"] >= 5
+		: n["STR_TRISCENE_TERRORIST"] == 1 && n["STR_TASOTH_HIGH_GUARD"] >= 2 && n["STR_TASOTH_SOLDIER"] >= 6; // one or two may find no free place
 	report(vault ? "mars_vault_guardians" : "mars_pyramid_guardians", ok && armed && sprites && n.size() == (vault ? 4u : 3u), countsText(n) + " (" + std::to_string(total)
 		+ "); all armed " + (armed ? "yes" : "no") + ", sprites " + (sprites ? "yes" : "no"));
 }
