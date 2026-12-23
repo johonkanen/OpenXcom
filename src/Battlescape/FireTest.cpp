@@ -3048,7 +3048,7 @@ void marsRuins(Game *game)
 	gs->dropPopups();
 }
 
-/// Alien Incendiaries: offered after the alien grenade; opens the three munitions, each with its weapon's round known.
+/// Alien Incendiaries: offered after the alien grenade, stun bomb or blaster bomb; opens the munition of each one known.
 void incendiaryResearch(Game *game)
 {
 	Mod *mod = game->getMod();
@@ -3071,16 +3071,28 @@ void incendiaryResearch(Game *game)
 		{ "STR_SMALL_INCENDIARY_BOMB", "STR_STUN_BOMB" }, { "STR_INCENDIARY_BLASTER_BOMB", "STR_BLASTER_BOMB" } };
 	for (const char *n : { "STR_ALIEN_GRENADE", "STR_STUN_BOMB", "STR_BLASTER_BOMB", "STR_SMALL_LAUNCHER", "STR_BLASTER_LAUNCHER" }) save->removeDiscoveredResearch(mod->getResearch(n, true));
 	std::ostringstream d;
-	const bool early = offered(tech);
-	for (const char *n : { "STR_STUN_BOMB", "STR_BLASTER_BOMB", "STR_SMALL_LAUNCHER", "STR_BLASTER_LAUNCHER" }) research(game, n);
-	bool all = !early && !offered(tech), before = false;
-	for (const auto &x : rounds) before |= offered(x.first);
-	research(game, "STR_ALIEN_GRENADE");
-	const bool now = offered(tech);
-	for (const auto &x : rounds) before |= offered(x.first);
+	bool all = !offered(tech);
+	d << "tech offered with nothing known " << (all ? "no" : "yes");
+	for (const char *n : { "STR_SMALL_LAUNCHER", "STR_BLASTER_LAUNCHER" }) research(game, n);
+	all &= !offered(tech);
+	// any one of the three originals opens the tech, and the tech then opens only that one's munition
+	for (const auto &x : rounds)
+	{
+		research(game, x.second);
+		const bool now = offered(tech);
+		int before = 0, after = 0;
+		for (const auto &y : rounds) before += offered(y.first);
+		research(game, tech);
+		for (const auto &y : rounds) after += offered(y.first);
+		const bool own = offered(x.first);
+		d << ", with only " << x.second << " " << (now ? "yes" : "no") << " (munitions before the tech " << before << ", after " << after << ")";
+		all &= now && !before && after == 1 && own;
+		save->removeDiscoveredResearch(mod->getResearch(tech, true));
+		save->removeDiscoveredResearch(mod->getResearch(x.second, true));
+	}
+	for (const auto &x : rounds) research(game, x.second);
 	research(game, tech);
-	all &= now && !before;
-	d << "tech offered before the alien grenade " << (early ? "yes" : "no") << ", after " << (now ? "yes" : "no") << "; munitions before the tech " << (before ? "yes" : "no") << ";";
+	d << ";";
 	for (const auto &x : rounds)
 	{
 		const bool o = offered(x.first), b0 = buildable(x.first);
