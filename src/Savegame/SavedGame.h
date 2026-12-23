@@ -159,6 +159,7 @@ private:
 	int _monthsPassed;
 	int _daysPassed;
 	bool _onExodusWorld = false; // fire-improvements exodus: the campaign moved to the second world (Mars)
+	bool _exodusRuinsPlaced = false; // ...its hidden ruins are in _missionSites
 	int _earthFallsDay = -1;     // ...and Earth falls on this day (daysPassed), which loses the game
 	int _vehiclesLost, _craftLostDogfight, _craftLostMission;
 	std::string _graphRegionToggles;
@@ -429,6 +430,16 @@ public:
 	void setOnExodusWorld(bool onExodusWorld) { _onExodusWorld = onExodusWorld; }
 	/// Exodus: the day (daysPassed) Earth falls and the game is lost, -1 = none.
 	int getEarthFallsDay() const { return _earthFallsDay; }
+	/// Exodus: hides the ruins on the second world, once per game.
+	void placeExodusRuins(const Mod *mod);
+	/// Exodus: finds the ruins nobody has found yet, returns how many.
+	int revealExodusRuins();
+	/// Exodus: the final mission's place becomes known (once).
+	bool findExodusFinalSite(const Mod *mod);
+	/// Exodus: can interrogating this live alien still tell where something is on the second world?
+	bool isExodusInterrogationUseful(const RuleResearch *research, const Mod *mod) const;
+	/// Exodus: is this topic the interrogation of a live alien (or, of a live commander)?
+	static bool isExodusInterrogation(const RuleResearch *research, const Mod *mod, bool commander);
 	void setEarthFallsDay(int day) { _earthFallsDay = day; }
 	/// Return the vehicles lost counter.
 	int getVehiclesLost() const { return _vehiclesLost; }

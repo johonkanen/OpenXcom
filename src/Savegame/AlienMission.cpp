@@ -25,6 +25,7 @@
 #include "../Engine/Logger.h"
 #include "../Engine/RNG.h"
 #include "../Geoscape/Globe.h"
+#include "../Mod/RuleExodus.h"
 #include "../Mod/RuleAlienMission.h"
 #include "../Mod/RuleRegion.h"
 #include "../Mod/RuleCountry.h"
@@ -1450,6 +1451,25 @@ MissionSite *AlienMission::spawnMissionSite(SavedGame &game, const Mod &mod, con
 			throw Exception("Error occurred while spawning mission site: " + _rule.getType());
 		}
 		deployment = mod.getDeployment(texture->getRandomDeployment(), true);
+	}
+
+	// fire-improvements exodus: a ruins mission occupies one of the empty ruins, as long as there are any
+	if (deployment && !ufo && game.isOnExodusWorld() && mod.getExodus() && mod.getExodus()->isRuin(deployment->getType()))
+	{
+		std::vector<MissionSite*> empty;
+		for (auto* site : *game.getMissionSites())
+		{
+			if (site->isEmptyRuin()) empty.push_back(site);
+		}
+		if (!empty.empty())
+		{
+			MissionSite *ruin = empty[RNG::generate(0, empty.size() - 1)];
+			ruin->setAlienRace(_race);
+			ruin->setTexture(area.texture);
+			ruin->setSecondsRemaining(RNG::generate(deployment->getDurationMin(), deployment->getDurationMax()) * 3600);
+			ruin->setDetected(false); // the aliens' arrival is announced, like a new site
+			return ruin;
+		}
 	}
 
 	if (deployment)

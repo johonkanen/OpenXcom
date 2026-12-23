@@ -26,6 +26,7 @@
 #include "../Engine/Yaml.h"
 #include "../version.h"
 #include "../Engine/Logger.h"
+#include "../Mod/RuleExodus.h"
 #include "../Mod/Mod.h"
 #include "../Engine/RNG.h"
 #include "../Engine/Exception.h"
@@ -392,6 +393,7 @@ void SavedGame::load(const std::string &filename, Mod *mod, Language *lang)
 	reader.tryRead("daysPassed", _daysPassed);
 	reader.tryRead("onExodusWorld", _onExodusWorld);
 	reader.tryRead("earthFallsDay", _earthFallsDay);
+	reader.tryRead("exodusRuinsPlaced", _exodusRuinsPlaced);
 	mod->setOnExodusWorld(_onExodusWorld);
 	reader.tryRead("vehiclesLost", _vehiclesLost);
 	reader.tryRead("craftLostDogfight", _craftLostDogfight);
@@ -788,6 +790,7 @@ void SavedGame::save(const std::string &filename, Mod *mod) const
 		// fire-improvements exodus: only games that moved to the second world write these
 		writer.write("onExodusWorld", _onExodusWorld);
 		writer.write("earthFallsDay", _earthFallsDay);
+		writer.write("exodusRuinsPlaced", _exodusRuinsPlaced);
 	}
 	writer.write("vehiclesLost", _vehiclesLost);
 	writer.write("craftLostDogfight", _craftLostDogfight);
@@ -1806,6 +1809,10 @@ void SavedGame::getAvailableResearchProjects(std::vector<RuleResearch *> &projec
 			else if (hasUndiscoveredProtectedUnlock(research))
 			{
 				// This research topic still has one or more undiscovered non-disabled "protected unlocks", keep it!
+			}
+			else if (isExodusInterrogationUseful(research, mod))
+			{
+				// On the exodus world a live alien of a kind already known still knows where the ruins are, keep it!
 			}
 			else
 			{
@@ -3352,6 +3359,102 @@ bool SavedGame::handleResearchUnlockedByMissions(const RuleResearch* research, c
 	}
 
 	return true;
+}
+
+/**
+ * Exodus: hides the ruins at random places on the second world, away from X-COM's bases and from each other.
+ * Once per game; games that moved before there were ruins get theirs when they are next played.
+ */
+void SavedGame::placeExodusRuins(const Mod *mod)
+{
+	const RuleExodus *exodus = mod->getExodus();
+	if (!_onExodusWorld || _exodusRuinsPlaced || !exodus || exodus->getRuins().empty()) return;
+	_exodusRuinsPlaced = true;
+	std::vector<std::pair<const RuleAlienMission*, const AlienDeployment*>> kinds;
+	for (const auto &pair : exodus->getRuins())
+	{
+		kinds.push_back(std::make_pair(mod->getAlienMission(pair.first, true), mod->getDeployment(pair.second, true)));
+	}
+	for (int i = 0; i < exodus->getRuinCount(); ++i)
+	{
+		const auto &kind = kinds[i % kinds.size()];
+		MissionSite *ruin = new MissionSite(kind.first, kind.second, nullptr);
+		// even over the sphere, but not near the poles; the distance asked for shrinks until a place is free
+		double apart = 0.6; // radians
+		for (bool ok = false; !ok; apart *= 0.98)
+		{
+			ruin->setLongitude(RNG::generate(0.0, 2 * M_PI));
+			ruin->setLatitude(std::asin(RNG::generate(-0.9, 0.9)));
+			ok = true;
+			for (const auto *site : _missionSites) ok &= ruin->getDistance(site) >= apart;
+			for (const auto *xbase : _bases) ok &= ruin->getDistance(xbase) >= std::min(apart, 0.3);
+		}
+		ruin->setId(getId(kind.second->getMarkerName()));
+		ruin->setRuin(true);
+		if (const Region *region = locateRegion(*ruin)) ruin->setCity(region->getRules()->getType());
+		_missionSites.push_back(ruin);
+	}
+	Log(LOG_INFO) << "Exodus: " << exodus->getRuinCount() << " ruins hidden";
+}
+
+/**
+ * Exodus: marks every ruin nobody has found yet on the map.
+ * @return How many there were.
+ */
+int SavedGame::revealExodusRuins()
+{
+	int found = 0;
+	for (auto *site : _missionSites)
+	{
+		if (site->isEmptyRuin() && !site->getDetected())
+		{
+			site->setDetected(true);
+			++found;
+		}
+	}
+	return found;
+}
+
+/**
+ * Exodus: the final mission's place becomes known: grants the exodus' finalSiteResearch with all its side effects
+ * (its event puts the place on the map).
+ * @return False if it was known already.
+ */
+bool SavedGame::findExodusFinalSite(const Mod *mod)
+{
+	if (!_onExodusWorld || _bases.empty() || !mod->getExodus()) return false;
+	const RuleResearch *research = mod->getResearch(mod->getExodus()->getFinalSiteResearch(), false);
+	if (!research || isResearched(research, false)) return false;
+	addFinishedResearch(research, mod, _bases.front(), true);
+	handlePrimaryResearchSideEffects({ research }, mod, _bases.front());
+	return true;
+}
+
+/**
+ * Exodus: is this topic the interrogation of a live alien?
+ * @param commander Only a commander's?
+ */
+bool SavedGame::isExodusInterrogation(const RuleResearch *research, const Mod *mod, bool commander)
+{
+	if (!research->needItem() || !research->getNeededItem() || !research->getNeededItem()->isAlien()) return false;
+	if (!commander) return true;
+	const Unit *unit = mod->getUnit(research->getNeededItem()->getType(), false);
+	return unit && unit->getRank() == "STR_LIVE_COMMANDER";
+}
+
+/**
+ * Exodus: any alien interrogated on the second world tells where the ruins are, and a commander where the final
+ * mission is; while there is something to tell, aliens of kinds already studied can be interrogated again.
+ */
+bool SavedGame::isExodusInterrogationUseful(const RuleResearch *research, const Mod *mod) const
+{
+	if (!_onExodusWorld || !mod->getExodus() || !isExodusInterrogation(research, mod, false)) return false;
+	for (const auto *site : _missionSites)
+	{
+		if (site->isEmptyRuin() && !site->getDetected()) return true;
+	}
+	const RuleResearch *final = mod->getResearch(mod->getExodus()->getFinalSiteResearch(), false);
+	return final && !isResearched(final, false) && isExodusInterrogation(research, mod, true);
 }
 
 /**

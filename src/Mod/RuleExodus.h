@@ -17,6 +17,7 @@
  * You should have received a copy of the GNU General Public License
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
+#include <map>
 #include <string>
 #include <vector>
 #include <array>
@@ -43,6 +44,10 @@ private:
 	YAML::YamlString _base;
 	int _geoscapeBand = -1;
 	std::vector<std::array<int, 3>> _geoscapeColors;
+	std::string _finalSiteResearch;
+	std::map<std::string, std::string> _ruins;
+	int _ruinCount = 0, _ruinSightRange = 1000;
+	std::string _ruinFoundAlert, _ruinCaptureEvent, _ruinRevealEvent;
 public:
 	RuleExodus();
 	~RuleExodus();
@@ -62,6 +67,22 @@ public:
 	/// -1 for none; and its colours, brightest first.
 	int getGeoscapeBand() const { return _geoscapeBand; }
 	const std::vector<std::array<int, 3>> &getGeoscapeColors() const { return _geoscapeColors; }
+	/// The research granted when the final mission's place becomes known (ruins entered, a commander interrogated).
+	const std::string &getFinalSiteResearch() const { return _finalSiteResearch; }
+	/// The hidden ruins: alien mission that may occupy one -> its deployment.
+	const std::map<std::string, std::string> &getRuins() const { return _ruins; }
+	/// Is this deployment one of the ruins?
+	bool isRuin(const std::string &deployment) const;
+	/// How many ruins are hidden on the exodus world.
+	int getRuinCount() const { return _ruinCount; }
+	/// From how far a flying craft can spot a hidden ruin (nautical miles).
+	int getRuinSightRange() const { return _ruinSightRange; }
+	/// The alert's title when a craft finds a ruin without aliens.
+	const std::string &getRuinFoundAlert() const { return _ruinFoundAlert; }
+	/// The event when a craft with a crew reaches such a ruin (its items are the loot).
+	const std::string &getRuinCaptureEvent() const { return _ruinCaptureEvent; }
+	/// The event when an interrogated alien gives the ruins away.
+	const std::string &getRuinRevealEvent() const { return _ruinRevealEvent; }
 };
 
 }

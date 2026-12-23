@@ -43,6 +43,14 @@ RuleExodus::~RuleExodus()
  *     base: {facilities: [...]}  # the new base, like startingBase (facilities only)
  *     geoscapeBand: 7            # while on the exodus world, this geoscape palette band...
  *     geoscapeColors: [[r, g, b], ...] # ...has these colours (up to 16, brightest first)
+ *     finalSiteResearch: STR_Y   # granted when ruins are entered or a commander is interrogated on the second world
+ *     ruins:                     # places hidden at random on the second world, for crafts to find
+ *       count: 8
+ *       sites: {STR_MISSION: STR_DEPLOYMENT, ...} # what they are; their missions occupy one instead of adding a site
+ *       sightRange: 1000         # nautical miles
+ *       foundAlert: STR_Z        # alert title for a ruin without aliens
+ *       captureEvent: STR_E      # event when a crew lands at one without aliens: its items are the loot
+ *       revealEvent: STR_F       # event when an alien interrogated on the second world gives them all away
  */
 void RuleExodus::load(const YAML::YamlNodeReader& reader, Mod *mod)
 {
@@ -59,6 +67,16 @@ void RuleExodus::load(const YAML::YamlNodeReader& reader, Mod *mod)
 			if (rgb.size() == 3) _geoscapeColors.push_back({ rgb[0], rgb[1], rgb[2] });
 		}
 	}
+	reader.tryRead("finalSiteResearch", _finalSiteResearch);
+	if (const auto& ruins = reader["ruins"])
+	{
+		ruins.tryRead("count", _ruinCount);
+		ruins.tryRead("sites", _ruins);
+		ruins.tryRead("sightRange", _ruinSightRange);
+		ruins.tryRead("foundAlert", _ruinFoundAlert);
+		ruins.tryRead("captureEvent", _ruinCaptureEvent);
+		ruins.tryRead("revealEvent", _ruinRevealEvent);
+	}
 	if (const auto& globe = reader["globe"])
 	{
 		_globe->load(globe, mod);
@@ -67,6 +85,18 @@ void RuleExodus::load(const YAML::YamlNodeReader& reader, Mod *mod)
 	{
 		_base = base.emitDescendants(YAML::YamlRootNodeReader(_base, "(exodus base template)"));
 	}
+}
+
+/**
+ * Is this deployment one of the ruins?
+ */
+bool RuleExodus::isRuin(const std::string &deployment) const
+{
+	for (const auto &pair : _ruins)
+	{
+		if (pair.second == deployment) return true;
+	}
+	return false;
 }
 
 }

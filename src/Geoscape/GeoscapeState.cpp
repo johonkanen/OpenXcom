@@ -1430,6 +1430,10 @@ void GeoscapeState::time5Seconds()
 					}
 					xcraft->setDestination(0);
 				}
+				else if (m != 0 && m->isEmptyRuin() && xcraft->getNumTotalUnits() > 0 && xcraft->getRules()->getAllowLanding() && !suppressLanding)
+				{
+					captureRuin(m, xcraft);
+				}
 				else if (m != 0)
 				{
 					if (xcraft->getNumTotalUnits() > 0 && xcraft->getRules()->getAllowLanding() && !suppressLanding)
@@ -1567,11 +1571,81 @@ bool DetectXCOMBase::operator()(const Ufo *ufo) const
 }
 
 /**
+ * Exodus: a craft with a crew has reached a ruin without aliens: it is theirs, without a battle. What is there goes
+ * to the base (the capture event's items), and its carvings show where the final mission is.
+ */
+void GeoscapeState::captureRuin(MissionSite *ruin, Craft *craft)
+{
+	SavedGame *save = _game->getSavedGame();
+	timerReset();
+	Log(LOG_INFO) << "Exodus: " << ruin->getName(_game->getLanguage()) << " captured without a battle";
+	popup(new GeoscapeEventState(*_game->getMod()->getEvent(_game->getMod()->getExodus()->getRuinCaptureEvent(), true)));
+	save->findExodusFinalSite(_game->getMod());
+	auto *sites = save->getMissionSites();
+	sites->erase(std::find(sites->begin(), sites->end(), ruin));
+	delete ruin; // every craft on its way there turns home
+	if (Options::craftStaysAfterMission)
+	{
+		craft->setDestination(0);
+	}
+}
+
+/**
+ * Exodus: crafts in flight look for hidden ruins, wherever they are going.
+ */
+void GeoscapeState::findRuins()
+{
+	SavedGame *save = _game->getSavedGame();
+	if (!save->isOnExodusWorld() || !_game->getMod()->getExodus()) return;
+	save->placeExodusRuins(_game->getMod());
+	const double range = Nautical(_game->getMod()->getExodus()->getRuinSightRange());
+	for (auto* site : *save->getMissionSites())
+	{
+		if (!site->isEmptyRuin() || site->getDetected()) continue;
+		for (auto* xbase : *save->getBases())
+		{
+			for (auto* xcraft : *xbase->getCrafts())
+			{
+				if (xcraft->getStatus() != "STR_OUT" || xcraft->isDestroyed() || site->getDetected()) continue;
+				const double distance = xcraft->getDistance(site);
+				if (distance <= range && RNG::percent(50 - (distance / range) * 50)) // the odds of finding an alien base
+				{
+					site->setDetected(true);
+					timerReset();
+					popup(new MissionDetectedState(site, this));
+				}
+			}
+		}
+	}
+}
+
+/**
+ * Exodus: an alien was interrogated on the second world: it tells where the ruins are, and a commander where the
+ * final mission is.
+ */
+void GeoscapeState::exodusInterrogated(const RuleResearch *research)
+{
+	SavedGame *save = _game->getSavedGame();
+	const Mod *mod = _game->getMod();
+	if (!save->isOnExodusWorld() || !mod->getExodus() || !SavedGame::isExodusInterrogation(research, mod, false)) return;
+	save->placeExodusRuins(mod);
+	if (save->revealExodusRuins() > 0)
+	{
+		popup(new GeoscapeEventState(*mod->getEvent(mod->getExodus()->getRuinRevealEvent(), true)));
+	}
+	if (SavedGame::isExodusInterrogation(research, mod, true))
+	{
+		save->findExodusFinalSite(mod);
+	}
+}
+
+/**
  * Takes care of any game logic that has to
  * run every game ten minutes, like fuel consumption.
  */
 void GeoscapeState::time10Minutes()
 {
+	findRuins();
 	for (auto* xbase : *_game->getSavedGame()->getBases())
 	{
 		// Fuel consumption for XCOM craft.
@@ -1842,6 +1916,7 @@ void GeoscapeState::baseHunting()
  */
 bool GeoscapeState::processMissionSite(MissionSite *site)
 {
+	if (site->isEmptyRuin()) return false; // exodus: stays until found or occupied
 	bool removeSite = site->getSecondsRemaining() < 30 * 60;
 	if (!removeSite)
 	{
@@ -2308,7 +2383,7 @@ void GeoscapeState::time1Hour()
 	bool postpone = false;
 	for (auto* msite : *_game->getSavedGame()->getMissionSites())
 	{
-		if (!msite->getDetected())
+		if (!msite->getDetected() && !msite->isEmptyRuin())
 		{
 			postpone = true;
 			msite->setDetected(true);
@@ -2547,6 +2622,7 @@ void GeoscapeState::time1Day()
 			{
 				saveGame->addFinishedResearch(research->getLookup(), mod, xbase);
 			}
+			exodusInterrogated(research);
 			// 3e. handle cutscene
 			if (!research->getCutscene().empty())
 			{

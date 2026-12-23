@@ -33,6 +33,7 @@
 #include "PromotionsState.h"
 #include "CommendationState.h"
 #include "CommendationLateState.h"
+#include "../Mod/RuleExodus.h"
 #include "../Mod/Mod.h"
 #include "../Mod/RuleCountry.h"
 #include "../Mod/RuleCraft.h"
@@ -2188,6 +2189,13 @@ void DebriefingState::prepareDebriefing()
 	}
 
 	_missionStatistics->success = success;
+
+	// fire-improvements exodus: whoever comes back from the ruins, won or not, has seen where the final mission is
+	if (ruleDeploy && base && playersSurvived > 0 && save->isOnExodusWorld() && _game->getMod()->getExodus()
+		&& _game->getMod()->getExodus()->isRuin(ruleDeploy->getType()))
+	{
+		save->findExodusFinalSite(_game->getMod());
+	}
 
 	if (success && ruleDeploy && base)
 	{
