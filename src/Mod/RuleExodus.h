@@ -29,6 +29,18 @@ namespace OpenXcom
 class RuleGlobe;
 class Mod;
 
+/// Something that happens a number of days after the exodus.
+struct ExodusScheduleEntry
+{
+	int day = 0;               ///< Days after the exodus.
+	int every = 0;             ///< ...and again every so many days (0: once).
+	std::string event;         ///< The event.
+	bool popup = false;        ///< Show the event? Otherwise only its missions (adhocMissionScriptTags) start.
+	bool untilRuins = false;   ///< Not any more once X-COM has entered a ruin.
+	/// Does it happen this many days after the exodus?
+	bool isDue(int days) const { return days == day || (every > 0 && days > day && (days - day) % every == 0); }
+};
+
 /**
  * The exodus (fire-improvements build): a research project after which the campaign moves to a second world
  * (Mars). Every Earth base is abandoned; the soldiers, scientists, engineers, crafts and items move to one new
@@ -48,6 +60,13 @@ private:
 	std::map<std::string, std::string> _ruins;
 	int _ruinCount = 0, _ruinSightRange = 1000;
 	std::string _ruinFoundAlert, _ruinCaptureEvent, _ruinRevealEvent;
+	std::string _pyramidMission, _pyramidDeployment, _pyramidResearch;
+	std::vector<std::string> _pyramidRanks;
+	int _pyramidSightRange = 500;
+	std::string _alienBaseDeployment;
+	std::vector<std::string> _alienBaseRaces;
+	std::string _finalSite, _finalSiteKey, _finalSiteShielded, _commanderEvent;
+	std::vector<ExodusScheduleEntry> _schedule;
 public:
 	RuleExodus();
 	~RuleExodus();
@@ -67,7 +86,7 @@ public:
 	/// -1 for none; and its colours, brightest first.
 	int getGeoscapeBand() const { return _geoscapeBand; }
 	const std::vector<std::array<int, 3>> &getGeoscapeColors() const { return _geoscapeColors; }
-	/// The research granted when the final mission's place becomes known (ruins entered, a commander interrogated).
+	/// The research granted when the final mission's place becomes known (the pyramid found, a commander interrogated).
 	const std::string &getFinalSiteResearch() const { return _finalSiteResearch; }
 	/// The hidden ruins: alien mission that may occupy one -> its deployment.
 	const std::map<std::string, std::string> &getRuins() const { return _ruins; }
@@ -83,6 +102,25 @@ public:
 	const std::string &getRuinCaptureEvent() const { return _ruinCaptureEvent; }
 	/// The event when an interrogated alien gives the ruins away.
 	const std::string &getRuinRevealEvent() const { return _ruinRevealEvent; }
+	/// The pyramid, one hidden and always guarded place that stays until it is won: its mission and deployment.
+	const std::string &getPyramidMission() const { return _pyramidMission; }
+	const std::string &getPyramidDeployment() const { return _pyramidDeployment; }
+	/// The research that finds it, and the ranks of live aliens that give it away.
+	const std::string &getPyramidResearch() const { return _pyramidResearch; }
+	const std::vector<std::string> &getPyramidRanks() const { return _pyramidRanks; }
+	/// From how far a flying craft can spot it (nautical miles).
+	int getPyramidSightRange() const { return _pyramidSightRange; }
+	/// The alien base that is there from the start, and the races it may have.
+	const std::string &getAlienBaseDeployment() const { return _alienBaseDeployment; }
+	const std::vector<std::string> &getAlienBaseRaces() const { return _alienBaseRaces; }
+	/// The final mission's deployment: no landing there (message) until the key is researched.
+	const std::string &getFinalSite() const { return _finalSite; }
+	const std::string &getFinalSiteKey() const { return _finalSiteKey; }
+	const std::string &getFinalSiteShielded() const { return _finalSiteShielded; }
+	/// The event when a commander is interrogated and the key is not known yet.
+	const std::string &getCommanderEvent() const { return _commanderEvent; }
+	/// What happens when after the exodus.
+	const std::vector<ExodusScheduleEntry> &getSchedule() const { return _schedule; }
 };
 
 }

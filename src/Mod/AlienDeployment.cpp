@@ -216,6 +216,7 @@ void AlienDeployment::load(const YAML::YamlNodeReader& node, Mod *mod)
 		);
 	}
 	reader.tryRead("noWeaponPile", _noWeaponPile);
+	mod->loadUnorderedNamesToInt(_type, _placedItems, reader["placedItems"]);
 }
 
 /**

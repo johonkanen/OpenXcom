@@ -100,7 +100,13 @@ public:
 	void time10Minutes();
 	/// Exodus: a craft takes a ruin without aliens.
 	void captureRuin(MissionSite *ruin, Craft *craft);
-	/// Exodus: crafts look for hidden ruins.
+	/// Exodus: is this the final mission's place, and its key not researched yet?
+	bool isShielded(MissionSite *site, Craft *craft);
+	/// Exodus: the pyramid is found.
+	void findPyramid();
+	/// Exodus: what is to happen this many days after the exodus.
+	void exodusSchedule(int days);
+	/// Exodus: crafts look for hidden ruins, the pyramid and alien bases.
 	void findRuins();
 	/// Exodus: an alien was interrogated on the second world.
 	void exodusInterrogated(const RuleResearch *research);

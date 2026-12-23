@@ -394,6 +394,10 @@ void SavedGame::load(const std::string &filename, Mod *mod, Language *lang)
 	reader.tryRead("onExodusWorld", _onExodusWorld);
 	reader.tryRead("earthFallsDay", _earthFallsDay);
 	reader.tryRead("exodusRuinsPlaced", _exodusRuinsPlaced);
+	reader.tryRead("exodusPyramidPlaced", _exodusPyramidPlaced);
+	reader.tryRead("exodusAlienBasePlaced", _exodusAlienBasePlaced);
+	reader.tryRead("exodusRuinEntered", _exodusRuinEntered);
+	reader.tryRead("exodusDay", _exodusDay);
 	mod->setOnExodusWorld(_onExodusWorld);
 	reader.tryRead("vehiclesLost", _vehiclesLost);
 	reader.tryRead("craftLostDogfight", _craftLostDogfight);
@@ -791,6 +795,10 @@ void SavedGame::save(const std::string &filename, Mod *mod) const
 		writer.write("onExodusWorld", _onExodusWorld);
 		writer.write("earthFallsDay", _earthFallsDay);
 		writer.write("exodusRuinsPlaced", _exodusRuinsPlaced);
+		writer.write("exodusPyramidPlaced", _exodusPyramidPlaced);
+		writer.write("exodusAlienBasePlaced", _exodusAlienBasePlaced);
+		writer.write("exodusRuinEntered", _exodusRuinEntered);
+		writer.write("exodusDay", _exodusDay);
 	}
 	writer.write("vehiclesLost", _vehiclesLost);
 	writer.write("craftLostDogfight", _craftLostDogfight);
@@ -3362,39 +3370,102 @@ bool SavedGame::handleResearchUnlockedByMissions(const RuleResearch* research, c
 }
 
 /**
- * Exodus: hides the ruins at random places on the second world, away from X-COM's bases and from each other.
- * Once per game; games that moved before there were ruins get theirs when they are next played.
+ * Exodus: hides the ruins, the pyramid and an alien base at random places on the second world, away from X-COM's bases
+ * and from each other. Once per game; games that moved before there were such places get theirs when next played.
  */
 void SavedGame::placeExodusRuins(const Mod *mod)
 {
 	const RuleExodus *exodus = mod->getExodus();
-	if (!_onExodusWorld || _exodusRuinsPlaced || !exodus || exodus->getRuins().empty()) return;
-	_exodusRuinsPlaced = true;
-	std::vector<std::pair<const RuleAlienMission*, const AlienDeployment*>> kinds;
-	for (const auto &pair : exodus->getRuins())
+	if (!_onExodusWorld || !exodus) return;
+	if (_exodusDay < 0) _exodusDay = _daysPassed;
+
+	auto place = [&](Target *target)
 	{
-		kinds.push_back(std::make_pair(mod->getAlienMission(pair.first, true), mod->getDeployment(pair.second, true)));
-	}
-	for (int i = 0; i < exodus->getRuinCount(); ++i)
-	{
-		const auto &kind = kinds[i % kinds.size()];
-		MissionSite *ruin = new MissionSite(kind.first, kind.second, nullptr);
 		// even over the sphere, but not near the poles; the distance asked for shrinks until a place is free
 		double apart = 0.6; // radians
 		for (bool ok = false; !ok; apart *= 0.98)
 		{
-			ruin->setLongitude(RNG::generate(0.0, 2 * M_PI));
-			ruin->setLatitude(std::asin(RNG::generate(-0.9, 0.9)));
+			target->setLongitude(RNG::generate(0.0, 2 * M_PI));
+			target->setLatitude(std::asin(RNG::generate(-0.9, 0.9)));
 			ok = true;
-			for (const auto *site : _missionSites) ok &= ruin->getDistance(site) >= apart;
-			for (const auto *xbase : _bases) ok &= ruin->getDistance(xbase) >= std::min(apart, 0.3);
+			for (const auto *site : _missionSites) ok &= target->getDistance(site) >= apart;
+			for (const auto *ab : _alienBases) ok &= target->getDistance(ab) >= apart;
+			for (const auto *xbase : _bases) ok &= target->getDistance(xbase) >= std::min(apart, 0.3);
 		}
-		ruin->setId(getId(kind.second->getMarkerName()));
-		ruin->setRuin(true);
-		if (const Region *region = locateRegion(*ruin)) ruin->setCity(region->getRules()->getType());
-		_missionSites.push_back(ruin);
+	};
+	auto placeSite = [&](const std::string &mission, const std::string &deployment)
+	{
+		const AlienDeployment *deploy = mod->getDeployment(deployment, true);
+		MissionSite *site = new MissionSite(mod->getAlienMission(mission, true), deploy, nullptr);
+		place(site);
+		site->setId(getId(deploy->getMarkerName()));
+		if (const Region *region = locateRegion(*site)) site->setCity(region->getRules()->getType());
+		_missionSites.push_back(site);
+		return site;
+	};
+
+	if (!_exodusRuinsPlaced && !exodus->getRuins().empty())
+	{
+		_exodusRuinsPlaced = true;
+		std::vector<std::pair<std::string, std::string>> kinds(exodus->getRuins().begin(), exodus->getRuins().end());
+		for (int i = 0; i < exodus->getRuinCount(); ++i)
+		{
+			placeSite(kinds[i % kinds.size()].first, kinds[i % kinds.size()].second)->setRuin(true);
+		}
+		Log(LOG_INFO) << "Exodus: " << exodus->getRuinCount() << " ruins hidden";
 	}
-	Log(LOG_INFO) << "Exodus: " << exodus->getRuinCount() << " ruins hidden";
+	if (!_exodusPyramidPlaced && !exodus->getPyramidDeployment().empty())
+	{
+		_exodusPyramidPlaced = true;
+		MissionSite *pyramid = placeSite(exodus->getPyramidMission(), exodus->getPyramidDeployment());
+		pyramid->setPyramid(true);
+		pyramid->setAlienRace(pyramid->getRules()->generateRace(std::max(0, _monthsPassed)));
+		Log(LOG_INFO) << "Exodus: the pyramid hidden";
+	}
+	if (!_exodusAlienBasePlaced && !exodus->getAlienBaseDeployment().empty() && !exodus->getAlienBaseRaces().empty())
+	{
+		_exodusAlienBasePlaced = true;
+		AlienDeployment *deploy = mod->getDeployment(exodus->getAlienBaseDeployment(), true);
+		AlienBase *alienBase = new AlienBase(deploy, _monthsPassed);
+		place(alienBase);
+		alienBase->setId(getId(deploy->getMarkerName()));
+		alienBase->setAlienRace(exodus->getAlienBaseRaces().at(RNG::generate(0, exodus->getAlienBaseRaces().size() - 1)));
+		_alienBases.push_back(alienBase);
+		Log(LOG_INFO) << "Exodus: an alien base hidden, " << alienBase->getAlienRace();
+	}
+}
+
+/**
+ * Exodus: the pyramid.
+ * @return Null once it is won, or in a mod without one.
+ */
+MissionSite *SavedGame::getExodusPyramid() const
+{
+	for (auto *site : _missionSites)
+	{
+		if (site->isPyramid()) return site;
+	}
+	return nullptr;
+}
+
+/**
+ * Exodus: is the final mission's key still neither researched nor in the stores (or on its way there)?
+ */
+bool SavedGame::isExodusKeyMissing(const Mod *mod) const
+{
+	const RuleResearch *key = mod->getResearch(mod->getExodus()->getFinalSiteKey(), false);
+	if (!key || isResearched(key, false)) return false;
+	const RuleItem *item = key->needItem() ? key->getNeededItem() : nullptr;
+	if (!item) return true;
+	for (const auto *xbase : _bases)
+	{
+		if (xbase->getStorageItems()->getItem(item) > 0) return false;
+		for (const auto *transfer : *xbase->getTransfers())
+		{
+			if (transfer->getItems() == item) return false;
+		}
+	}
+	return true;
 }
 
 /**
@@ -3431,30 +3502,54 @@ bool SavedGame::findExodusFinalSite(const Mod *mod)
 }
 
 /**
+ * Exodus: the rank of the live alien this topic interrogates.
+ * @return Unit rank (STR_LIVE_...), empty if the topic is not about a live alien.
+ */
+std::string SavedGame::getExodusPrisonerRank(const RuleResearch *research, const Mod *mod)
+{
+	if (!research->needItem() || !research->getNeededItem() || !research->getNeededItem()->isAlien()) return "";
+	const Unit *unit = mod->getUnit(research->getNeededItem()->getType(), false);
+	return unit && !unit->getRank().empty() ? unit->getRank() : "STR_LIVE_SOLDIER";
+}
+
+/**
  * Exodus: is this topic the interrogation of a live alien?
  * @param commander Only a commander's?
  */
 bool SavedGame::isExodusInterrogation(const RuleResearch *research, const Mod *mod, bool commander)
 {
-	if (!research->needItem() || !research->getNeededItem() || !research->getNeededItem()->isAlien()) return false;
-	if (!commander) return true;
-	const Unit *unit = mod->getUnit(research->getNeededItem()->getType(), false);
-	return unit && unit->getRank() == "STR_LIVE_COMMANDER";
+	const std::string rank = getExodusPrisonerRank(research, mod);
+	return commander ? rank == "STR_LIVE_COMMANDER" : !rank.empty();
 }
 
 /**
- * Exodus: any alien interrogated on the second world tells where the ruins are, and a commander where the final
- * mission is; while there is something to tell, aliens of kinds already studied can be interrogated again.
+ * Exodus: does an alien of this rank know where the pyramid is?
+ */
+bool SavedGame::isExodusPyramidRank(const std::string &rank, const Mod *mod)
+{
+	const auto &ranks = mod->getExodus()->getPyramidRanks();
+	return std::find(ranks.begin(), ranks.end(), rank) != ranks.end();
+}
+
+/**
+ * Exodus: any alien interrogated on the second world tells where the ruins are, some ranks where the pyramid is, and
+ * a commander where the final mission is and how to get its key; while there is something to tell, aliens of kinds
+ * already studied can be interrogated again.
  */
 bool SavedGame::isExodusInterrogationUseful(const RuleResearch *research, const Mod *mod) const
 {
-	if (!_onExodusWorld || !mod->getExodus() || !isExodusInterrogation(research, mod, false)) return false;
+	if (!_onExodusWorld || !mod->getExodus()) return false;
+	const std::string rank = getExodusPrisonerRank(research, mod);
+	if (rank.empty()) return false;
 	for (const auto *site : _missionSites)
 	{
 		if (site->isEmptyRuin() && !site->getDetected()) return true;
 	}
+	const MissionSite *pyramid = getExodusPyramid();
+	if (pyramid && !pyramid->getDetected() && isExodusPyramidRank(rank, mod)) return true;
+	if (rank != "STR_LIVE_COMMANDER") return false;
 	const RuleResearch *final = mod->getResearch(mod->getExodus()->getFinalSiteResearch(), false);
-	return final && !isResearched(final, false) && isExodusInterrogation(research, mod, true);
+	return (final && !isResearched(final, false)) || isExodusKeyMissing(mod);
 }
 
 /**

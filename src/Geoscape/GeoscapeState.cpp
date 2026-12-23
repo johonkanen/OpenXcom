@@ -1432,6 +1432,10 @@ void GeoscapeState::time5Seconds()
 				{
 					captureRuin(m, xcraft);
 				}
+				else if (m != 0 && isShielded(m, xcraft))
+				{
+					// turned away
+				}
 				else if (m != 0)
 				{
 					if (xcraft->getNumTotalUnits() > 0 && xcraft->getRules()->getAllowLanding() && !suppressLanding)
@@ -1570,15 +1574,15 @@ bool DetectXCOMBase::operator()(const Ufo *ufo) const
 
 /**
  * Exodus: a craft with a crew has reached a ruin without aliens: it is theirs, without a battle. What is there goes
- * to the base (the capture event's items), and its carvings show where the final mission is.
+ * to the base (the capture event's items).
  */
 void GeoscapeState::captureRuin(MissionSite *ruin, Craft *craft)
 {
 	SavedGame *save = _game->getSavedGame();
 	timerReset();
 	Log(LOG_INFO) << "Exodus: " << ruin->getName(_game->getLanguage()) << " captured without a battle";
+	save->setExodusRuinEntered(true);
 	popup(new GeoscapeEventState(*_game->getMod()->getEvent(_game->getMod()->getExodus()->getRuinCaptureEvent(), true)));
-	save->findExodusFinalSite(_game->getMod());
 	auto *sites = save->getMissionSites();
 	sites->erase(std::find(sites->begin(), sites->end(), ruin));
 	delete ruin; // every craft on its way there turns home
@@ -1589,51 +1593,135 @@ void GeoscapeState::captureRuin(MissionSite *ruin, Craft *craft)
 }
 
 /**
- * Exodus: crafts in flight look for hidden ruins, wherever they are going.
+ * Exodus: a craft wants to land at the final mission's place.
+ * @return True if it cannot yet: the key is not researched. The craft turns home.
+ */
+bool GeoscapeState::isShielded(MissionSite *site, Craft *craft)
+{
+	const RuleExodus *exodus = _game->getMod()->getExodus();
+	if (!_game->getSavedGame()->isOnExodusWorld() || !exodus || exodus->getFinalSite() != site->getDeployment()->getType()) return false;
+	const RuleResearch *key = _game->getMod()->getResearch(exodus->getFinalSiteKey(), false);
+	if (!key || _game->getSavedGame()->isResearched(key, false)) return false;
+	craft->returnToBase();
+	popup(new CraftErrorState(this, tr(exodus->getFinalSiteShielded()).arg(craft->getName(_game->getLanguage()))));
+	return true;
+}
+
+/**
+ * Exodus: the pyramid is found: it is on the map from now on, and what is known about it leads to the final mission.
+ */
+void GeoscapeState::findPyramid()
+{
+	MissionSite *pyramid = _game->getSavedGame()->getExodusPyramid();
+	if (!pyramid || pyramid->getDetected()) return;
+	pyramid->setDetected(true);
+	timerReset();
+	popup(new MissionDetectedState(pyramid, this));
+	_game->getSavedGame()->findExodusFinalSite(_game->getMod());
+}
+
+/**
+ * Exodus: crafts in flight look for the hidden ruins, the pyramid and alien bases, wherever they are going.
  */
 void GeoscapeState::findRuins()
 {
 	SavedGame *save = _game->getSavedGame();
-	if (!save->isOnExodusWorld() || !_game->getMod()->getExodus()) return;
+	const RuleExodus *exodus = _game->getMod()->getExodus();
+	if (!save->isOnExodusWorld() || !exodus) return;
 	save->placeExodusRuins(_game->getMod());
-	const double range = Nautical(_game->getMod()->getExodus()->getRuinSightRange());
-	for (auto* site : *save->getMissionSites())
+
+	auto spotted = [&](const Target *target, int sightRange)
 	{
-		if (!site->isEmptyRuin() || site->getDetected()) continue;
+		const double range = Nautical(sightRange);
 		for (auto* xbase : *save->getBases())
 		{
 			for (auto* xcraft : *xbase->getCrafts())
 			{
-				if (xcraft->getStatus() != "STR_OUT" || xcraft->isDestroyed() || site->getDetected()) continue;
-				const double distance = xcraft->getDistance(site);
-				if (distance <= range && RNG::percent(50 - (distance / range) * 50)) // the odds of finding an alien base
-				{
-					site->setDetected(true);
-					timerReset();
-					popup(new MissionDetectedState(site, this));
-				}
+				if (xcraft->getStatus() != "STR_OUT" || xcraft->isDestroyed()) continue;
+				const double distance = xcraft->getDistance(target);
+				if (distance <= range && RNG::percent(50 - (distance / range) * 50)) return true; // the odds of finding an alien base
 			}
+		}
+		return false;
+	};
+	for (auto* site : *save->getMissionSites())
+	{
+		if (site->isEmptyRuin() && !site->getDetected() && spotted(site, exodus->getRuinSightRange()))
+		{
+			site->setDetected(true);
+			timerReset();
+			popup(new MissionDetectedState(site, this));
+		}
+	}
+	for (auto* alienBase : *save->getAlienBases())
+	{
+		if (!alienBase->isDiscovered() && spotted(alienBase, exodus->getRuinSightRange()))
+		{
+			alienBase->setDiscovered(true);
+			timerReset();
+			popup(new AlienBaseState(alienBase, this));
+		}
+	}
+	if (const MissionSite *pyramid = save->getExodusPyramid())
+	{
+		const RuleResearch *research = _game->getMod()->getResearch(exodus->getPyramidResearch(), false);
+		if (!pyramid->getDetected() && ((research && save->isResearched(research, false)) || spotted(pyramid, exodus->getPyramidSightRange())))
+		{
+			findPyramid();
 		}
 	}
 }
 
 /**
- * Exodus: an alien was interrogated on the second world: it tells where the ruins are, and a commander where the
- * final mission is.
+ * Exodus: an alien was interrogated on the second world: it tells where the ruins are, some ranks where the pyramid
+ * is, and a commander where the final mission is and how to get its key.
  */
 void GeoscapeState::exodusInterrogated(const RuleResearch *research)
 {
 	SavedGame *save = _game->getSavedGame();
 	const Mod *mod = _game->getMod();
-	if (!save->isOnExodusWorld() || !mod->getExodus() || !SavedGame::isExodusInterrogation(research, mod, false)) return;
+	if (!save->isOnExodusWorld() || !mod->getExodus()) return;
+	const std::string rank = SavedGame::getExodusPrisonerRank(research, mod);
+	if (rank.empty()) return;
 	save->placeExodusRuins(mod);
 	if (save->revealExodusRuins() > 0)
 	{
 		popup(new GeoscapeEventState(*mod->getEvent(mod->getExodus()->getRuinRevealEvent(), true)));
 	}
-	if (SavedGame::isExodusInterrogation(research, mod, true))
+	if (SavedGame::isExodusPyramidRank(rank, mod))
 	{
+		findPyramid();
+	}
+	if (rank == "STR_LIVE_COMMANDER")
+	{
+		if (save->isExodusKeyMissing(mod) && !mod->getExodus()->getCommanderEvent().empty())
+		{
+			popup(new GeoscapeEventState(*mod->getEvent(mod->getExodus()->getCommanderEvent(), true)));
+		}
 		save->findExodusFinalSite(mod);
+	}
+}
+
+/**
+ * Exodus: what is to happen this many days after the exodus.
+ */
+void GeoscapeState::exodusSchedule(int days)
+{
+	SavedGame *save = _game->getSavedGame();
+	for (const auto &entry : _game->getMod()->getExodus()->getSchedule())
+	{
+		if (!entry.isDue(days) || (entry.untilRuins && save->isExodusRuinEntered())) continue;
+		const RuleEvent *event = _game->getMod()->getEvent(entry.event, true);
+		Log(LOG_INFO) << "Exodus: day " << days << ", " << entry.event;
+		if (entry.popup)
+		{
+			timerReset();
+			popup(new GeoscapeEventState(*event));
+		}
+		else
+		{
+			determineAlienMissions(false, event);
+		}
 	}
 }
 
@@ -1673,7 +1761,7 @@ void GeoscapeState::time10Minutes()
 					}
 				}
 
-				if (xcraft->getDestination() == 0 && xcraft->getCraftStats().sightRange > 0)
+				if (xcraft->getDestination() == 0 && xcraft->getCraftStats().sightRange > 0 && !_game->getSavedGame()->isOnExodusWorld()) // there: findRuins
 				{
 					double range = Nautical(xcraft->getCraftStats().sightRange);
 					for (auto* ab : *_game->getSavedGame()->getAlienBases())
@@ -1914,7 +2002,7 @@ void GeoscapeState::baseHunting()
  */
 bool GeoscapeState::processMissionSite(MissionSite *site)
 {
-	if (site->isEmptyRuin()) return false; // exodus: stays until found or occupied
+	if (site->isLastingPlace()) return false; // exodus: a ruin stays until captured or occupied, the pyramid until won
 	bool removeSite = site->getSecondsRemaining() < 30 * 60;
 	if (!removeSite)
 	{
@@ -2381,7 +2469,7 @@ void GeoscapeState::time1Hour()
 	bool postpone = false;
 	for (auto* msite : *_game->getSavedGame()->getMissionSites())
 	{
-		if (!msite->getDetected() && !msite->isEmptyRuin())
+		if (!msite->getDetected() && !msite->isLastingPlace())
 		{
 			postpone = true;
 			msite->setDetected(true);
@@ -2992,6 +3080,7 @@ void GeoscapeState::time1Day()
 			{
 				popup(new ExodusState(ExodusState::WARNING, left));
 			}
+			if (left > 0) exodusSchedule(save->getDaysSinceExodus());
 		}
 	}
 }

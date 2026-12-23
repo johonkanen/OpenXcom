@@ -127,6 +127,8 @@ private:
 	bool canPlaceXCOMUnit(Tile *tile);
 	/// Deploys the aliens, according to the alien deployment rules.
 	void deployAliens(const AlienDeployment *deployment);
+	/// Puts the deployment's placed items on the map.
+	void placeItems(const AlienDeployment *deployment);
 	/// Spawns civilians on a terror mission.
 	void deployCivilians(bool markAsVIP, int nodeRank, int max, bool roundUp = false, const std::string &civilianType = "");
 	/// Finds a spot near a friend to spawn at.

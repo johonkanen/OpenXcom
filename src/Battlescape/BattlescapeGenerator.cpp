@@ -924,6 +924,11 @@ void BattlescapeGenerator::run()
 		throw Exception("Map generator encountered an error: no alien units could be placed on the map.");
 	}
 
+	if (!isPreview)
+	{
+		placeItems(ruleDeploy);
+	}
+
 	// Normal case: deploy civilians after aliens
 	if (!isPreview && civilianSpawnNodeRank == 0)
 	{
@@ -958,6 +963,41 @@ void BattlescapeGenerator::run()
 	if (!isPreview)
 	{
 		explodeOtherJunk();
+	}
+}
+
+/**
+ * Puts the deployment's placedItems on the map: on random nodes (so they can be reached), away from X-COM's units.
+ */
+void BattlescapeGenerator::placeItems(const AlienDeployment *deployment)
+{
+	for (const auto &pair : deployment->getPlacedItems())
+	{
+		const RuleItem *rule = _game->getMod()->getItem(pair.first, true);
+		for (int n = 0; n < pair.second; ++n)
+		{
+			std::vector<Tile*> tiles;
+			for (int away = 18; away >= 0 && tiles.empty(); away -= 6)
+			{
+				for (auto *node : *_save->getNodes())
+				{
+					Tile *tile = node->isDummy() ? nullptr : _save->getTile(node->getPosition());
+					if (!tile || !tile->getMapData(O_FLOOR) || tile->getMapData(O_OBJECT) || tile->getUnit() || tile->getFloorSpecialTileType() == START_POINT) continue;
+					bool far = true;
+					for (auto *unit : *_save->getUnits())
+					{
+						far &= unit->getOriginalFaction() != FACTION_PLAYER || Position::distance2d(unit->getPosition(), tile->getPosition()) >= away;
+					}
+					if (far) tiles.push_back(tile);
+				}
+			}
+			if (tiles.empty())
+			{
+				Log(LOG_WARNING) << "No place on the map for " << pair.first;
+				break;
+			}
+			_save->createItemForTile(rule, tiles[RNG::generate(0, tiles.size() - 1)]);
+		}
 	}
 }
 
