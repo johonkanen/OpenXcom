@@ -217,7 +217,15 @@ Base *ExodusState::perform(Game *game)
 	for (auto *waypoint : *save->getWaypoints()) delete waypoint;
 	save->getWaypoints()->clear();
 
-	// the exodus world's regions and countries; its countries pay what Earth's paid
+	// the exodus world's regions and countries; its countries pay what Earth's paid. Their monthly records must be as
+	// long as the game's other ones (the scores and graphs read them side by side): no activity, and Earth's funding
+	const size_t months = save->getFundsList().size();
+	std::vector<int64_t> earthFunding(months, 0);
+	for (auto *country : *save->getCountries())
+	{
+		const std::vector<int> &past = country->getFunding();
+		for (size_t i = 0; i < std::min(months, past.size()); ++i) earthFunding[months - 1 - i] += past[past.size() - 1 - i];
+	}
 	for (auto *region : *save->getRegions()) delete region;
 	save->getRegions()->clear();
 	for (auto *country : *save->getCountries()) delete country;
@@ -225,7 +233,13 @@ Base *ExodusState::perform(Game *game)
 	for (const auto &name : mod->getRegionsList())
 	{
 		RuleRegion *rule = mod->getRegion(name);
-		if (rule->isOnMars() && !rule->getLonMin().empty()) save->getRegions()->push_back(new Region(rule));
+		if (rule->isOnMars() && !rule->getLonMin().empty())
+		{
+			Region *region = new Region(rule);
+			region->getActivityXcom().assign(months, 0);
+			region->getActivityAlien().assign(months, 0);
+			save->getRegions()->push_back(region);
+		}
 	}
 	for (const auto &name : mod->getCountriesList())
 	{
@@ -234,7 +248,12 @@ Base *ExodusState::perform(Game *game)
 	}
 	for (auto *country : *save->getCountries())
 	{
-		country->setFunding((int)(funding / (int64_t)save->getCountries()->size() / 1000 * 1000));
+		const int64_t payers = save->getCountries()->size();
+		country->getActivityXcom().assign(months, 0);
+		country->getActivityAlien().assign(months, 0);
+		country->getFunding().clear();
+		for (int64_t total : earthFunding) country->getFunding().push_back((int)(total / payers / 1000 * 1000));
+		country->setFunding((int)(funding / payers / 1000 * 1000));
 	}
 
 	save->setOnExodusWorld(true);
