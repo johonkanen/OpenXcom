@@ -2947,6 +2947,8 @@ void marsRuins(Game *game)
 	const bool grounded = !ruins.front()->getDetected();
 	craft->setStatus("STR_OUT");
 	craft->setDestination(base);
+	fly(ruins.front(), 350);
+	const bool ruinFar = ruins.front()->getDetected();
 	fly(ruins.front(), 0);
 	const bool seen = ruins.front()->getDetected();
 	const size_t left = emptyRuins(save, true).size();
@@ -2954,11 +2956,11 @@ void marsRuins(Game *game)
 	const bool pyramidFar = pyramid->getDetected(), knownBefore = known();
 	fly(pyramid, 200);
 	const bool pyramidNear = pyramid->getDetected(), knownAfter = known();
-	fly(alienBase, 200);
+	fly(alienBase, 600); // farther than a ruin is seen
 	const bool baseSeen = alienBase->isDiscovered();
-	report("mars_found_flying", grounded && seen && left >= 5 && !pyramidFar && pyramidNear && baseSeen && !knownBefore && knownAfter,
-		std::string("over a ruin: seen from the hangar ") + (grounded ? "no" : "yes") + ", flying " + (seen ? "yes" : "no") + "; the pyramid from 700 nm "
-		+ (pyramidFar ? "yes" : "no") + ", from 200 nm " + (pyramidNear ? "yes" : "no") + "; the alien base " + (baseSeen ? "yes" : "no")
+	report("mars_found_flying", grounded && !ruinFar && seen && left >= 5 && !pyramidFar && pyramidNear && baseSeen && !knownBefore && knownAfter,
+		std::string("over a ruin: seen from the hangar ") + (grounded ? "no" : "yes") + ", from 350 nm " + (ruinFar ? "yes" : "no") + ", flying " + (seen ? "yes" : "no") + "; the pyramid from 700 nm "
+		+ (pyramidFar ? "yes" : "no") + ", from 200 nm " + (pyramidNear ? "yes" : "no") + "; the alien base from 600 nm " + (baseSeen ? "yes" : "no")
 		+ "; Cydonia known before the pyramid " + (knownBefore ? "yes" : "no") + ", after " + (knownAfter ? "yes" : "no"));
 
 	// capture of an empty ruin
