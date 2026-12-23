@@ -57,7 +57,7 @@ RuleExodus::~RuleExodus()
  *       sightRange: 500
  *       research: STR_R          # finds it
  *       ranks: [STR_LIVE_LEADER] # live aliens of these ranks, interrogated on the second world, give it away
- *     alienBase: {deployment: STR_ALIEN_BASE_ASSAULT, races: [STR_SECTOID]} # there from the start, hidden
+ *     alienBase: {deployment: STR_ALIEN_BASE_ASSAULT, races: [STR_SECTOID], sightRange: 1000} # there from the start, hidden; range: the ruins' if not set
  *     finalSite: STR_DEPLOYMENT  # the final mission: no landing there until...
  *     finalSiteKey: STR_K        # ...this is researched
  *     finalSiteShielded: STR_M   # the message until then
@@ -102,6 +102,7 @@ void RuleExodus::load(const YAML::YamlNodeReader& reader, Mod *mod)
 	{
 		alienBase.tryRead("deployment", _alienBaseDeployment);
 		alienBase.tryRead("races", _alienBaseRaces);
+		alienBase.tryRead("sightRange", _alienBaseSightRange);
 	}
 	reader.tryRead("finalSite", _finalSite);
 	reader.tryRead("finalSiteKey", _finalSiteKey);

@@ -1657,7 +1657,7 @@ void GeoscapeState::findRuins()
 	}
 	for (auto* alienBase : *save->getAlienBases())
 	{
-		if (!alienBase->isDiscovered() && spotted(alienBase, exodus->getRuinSightRange()))
+		if (!alienBase->isDiscovered() && spotted(alienBase, exodus->getAlienBaseSightRange()))
 		{
 			alienBase->setDiscovered(true);
 			timerReset();
