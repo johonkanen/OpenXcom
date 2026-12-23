@@ -830,6 +830,10 @@ std::vector<Target*> Globe::getTargets(int x, int y, bool craft, Craft *currentC
 	}
 	for (auto* site : *_game->getSavedGame()->getMissionSites())
 	{
+		if (site->isEmptyRuin() && !site->getDetected())
+		{
+			continue; // exodus: not found yet
+		}
 		if (targetNear(site, x, y))
 		{
 			v.push_back(site);

@@ -34,6 +34,7 @@ class DogfightState;
 class Craft;
 class Ufo;
 class MissionSite;
+class RuleResearch;
 class Base;
 class RuleMissionScript;
 class RuleEvent;
@@ -97,6 +98,12 @@ public:
 	void time5Seconds();
 	/// Trigger whenever 10 minutes pass.
 	void time10Minutes();
+	/// Exodus: a craft takes a ruin without aliens.
+	void captureRuin(MissionSite *ruin, Craft *craft);
+	/// Exodus: crafts look for hidden ruins.
+	void findRuins();
+	/// Exodus: an alien was interrogated on the second world.
+	void exodusInterrogated(const RuleResearch *research);
 	void ufoHuntingAndEscorting();
 	void baseHunting();
 	/// Trigger whenever 30 minutes pass.

@@ -18,6 +18,7 @@
  */
 #include "MissionDetectedState.h"
 #include "../Engine/Game.h"
+#include "../Mod/RuleExodus.h"
 #include "../Mod/Mod.h"
 #include "../Interface/TextButton.h"
 #include "../Interface/Window.h"
@@ -84,7 +85,8 @@ MissionDetectedState::MissionDetectedState(MissionSite *mission, GeoscapeState *
 	_txtTitle->setBig();
 	_txtTitle->setAlign(ALIGN_CENTER);
 	_txtTitle->setWordWrap(true);
-	_txtTitle->setText(tr(mission->getDeployment()->getAlertMessage()));
+	const bool emptyRuin = mission->isEmptyRuin() && _game->getMod()->getExodus(); // exodus: found by a craft, no aliens there
+	_txtTitle->setText(tr(emptyRuin ? _game->getMod()->getExodus()->getRuinFoundAlert() : mission->getDeployment()->getAlertMessage()));
 
 	_txtCity->setBig();
 	_txtCity->setAlign(ALIGN_CENTER);

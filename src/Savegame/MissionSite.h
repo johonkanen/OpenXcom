@@ -41,6 +41,7 @@ private:
 	size_t _secondsRemaining;
 	std::string _race, _city;
 	bool _inBattlescape, _detected;
+	bool _ruin = false; // fire-improvements exodus: a place that was there all along, empty until aliens occupy it
 	Ufo* _ufo;
 	int _ufoUniqueId;
 public:
@@ -88,6 +89,10 @@ public:
 	bool getDetected() const;
 	/// Sets the mission site's detection state.
 	void setDetected(bool detected);
+	/// Exodus: makes this one of the hidden ruins.
+	void setRuin(bool ruin) { _ruin = ruin; }
+	/// Exodus: is this a ruin without aliens? It waits, hidden until found, and is captured without a battle.
+	bool isEmptyRuin() const { return _ruin && _race.empty(); }
 	/// Gets the mission site's corresponding Ufo.
 	Ufo* getUfo() const { return _ufo; }
 	/// Sets the mission site's corresponding Ufo.

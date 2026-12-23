@@ -53,6 +53,8 @@ void MissionSite::load(const YAML::YamlNodeReader& reader)
 	reader.tryRead("race", _race);
 	reader.tryRead("inBattlescape", _inBattlescape);
 	reader.tryRead("detected", _detected);
+	reader.tryRead("ruin", _ruin);
+	reader.tryRead("city", _city);
 	//_missionCustomDeploy loaded outside
 	reader.tryRead("ufoUniqueId", _ufoUniqueId);
 	// _ufo loaded outside
@@ -78,6 +80,11 @@ void MissionSite::save(YAML::YamlNodeWriter writer) const
 	if (_inBattlescape)
 		writer.write("inBattlescape", _inBattlescape);
 	writer.write("detected", _detected);
+	if (_ruin)
+	{
+		writer.write("ruin", _ruin);
+		writer.write("city", _city);
+	}
 	if (_ufo)
 		writer.write("ufoUniqueId", _ufo->getUniqueId());
 }
