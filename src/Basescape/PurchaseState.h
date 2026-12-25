@@ -51,7 +51,7 @@ private:
 	TextButton *_btnOk, *_btnCancel;
 	TextEdit *_btnQuickSearch;
 	Window *_window;
-	Text *_txtTitle, *_txtFunds, *_txtPurchases, *_txtCost, *_txtQuantity, *_txtSpaceUsed;
+	Text *_txtTitle, *_txtFunds, *_txtPurchases, *_txtCost, *_txtQuantity, *_txtOrdered, *_txtSpaceUsed;
 	ComboBox *_cbxCategory;
 	TextList *_lstItems;
 	std::vector<TransferRow> _items;
@@ -74,6 +74,8 @@ private:
 	bool isEquipped(int sel) const;
 	/// Checks for missing items
 	int getMissingQty(int sel) const;
+	/// Finds what is on its way to the base, and makes room to show it.
+	void addOrdered();
 	/// Gets the row of the current selection.
 	TransferRow &getRow() { return _items[_rows[_sel]]; }
 public:

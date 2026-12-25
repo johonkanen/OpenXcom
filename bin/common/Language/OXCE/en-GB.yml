@@ -121,6 +121,7 @@ en-GB:
   STR_FILTER_HIDDEN: "Hidden"
   STR_FILTER_EQUIPPED: "Equipped"
   STR_FILTER_MISSING: "Missing"
+  STR_ORDERED_UC: "ORDERED"
 #NewResearchListState.cpp
   STR_SORT_DEFAULT: "Default"
   STR_SORT_BY_COST: "By cost"

@@ -105,6 +105,7 @@ PurchaseState::PurchaseState(Base *base, CannotReequipState *parent) : _base(bas
 	_txtSpaceUsed = new Text(150, 9, 160, 34);
 	_txtCost = new Text(102, 9, 152, 44);
 	_txtQuantity = new Text(60, 9, 256, 44);
+	_txtOrdered = new Text(48, 9, 204, 44);
 	_cbxCategory = new ComboBox(this, 120, 16, 10, 36);
 	_lstItems = new TextList(287, 120, 8, 54);
 
@@ -125,6 +126,7 @@ PurchaseState::PurchaseState(Base *base, CannotReequipState *parent) : _base(bas
 	add(_txtSpaceUsed, "text", "buyMenu");
 	add(_txtCost, "text", "buyMenu");
 	add(_txtQuantity, "text", "buyMenu");
+	add(_txtOrdered, "text", "buyMenu");
 	add(_lstItems, "list", "buyMenu");
 	add(_cbxCategory, "text", "buyMenu");
 
@@ -162,8 +164,11 @@ PurchaseState::PurchaseState(Base *base, CannotReequipState *parent) : _base(bas
 
 	_txtQuantity->setText(tr("STR_QUANTITY_UC"));
 
+	_txtOrdered->setText(tr("STR_ORDERED_UC"));
+	_txtOrdered->setVisible(false);
+
 	_lstItems->setArrowColumn(227, ARROW_VERTICAL);
-	_lstItems->setColumns(4, 150, 55, 50, 32);
+	_lstItems->setColumns(5, 150, 55, 48, 2, 32);
 	_lstItems->setSelectable(true);
 	_lstItems->setBackground(_window);
 	_lstItems->setMargin(2);
@@ -285,6 +290,8 @@ PurchaseState::PurchaseState(Base *base, CannotReequipState *parent) : _base(bas
 		}
 	}
 
+	addOrdered();
+
 	_vanillaCategories = _cats.size();
 	if (_game->getMod()->getDisplayCustomCategories() > 0)
 	{
@@ -381,6 +388,38 @@ PurchaseState::~PurchaseState()
 {
 	delete _timerInc;
 	delete _timerDec;
+}
+
+/**
+ * Counts what was bought, hired or sent from another base but has not arrived yet: qtyDst of each row, "+n" in the list.
+ * The quantity in the base is without it, also for people and crafts (their totals include it).
+ * The columns only move when there is something to show.
+ */
+void PurchaseState::addOrdered()
+{
+	bool any = false;
+	for (auto& row : _items)
+	{
+		for (auto* transfer : *_base->getTransfers())
+		{
+			if (transfer->getType() != row.type) continue;
+			if (row.type == TRANSFER_ITEM && transfer->getItems() != row.rule) continue;
+			if (row.type == TRANSFER_CRAFT && transfer->getCraft()->getRules() != row.rule) continue;
+			if (row.type == TRANSFER_SOLDIER && transfer->getSoldier()->getRules() != row.rule) continue;
+			row.qtyDst += transfer->getQuantity();
+		}
+		if (row.type != TRANSFER_ITEM)
+		{
+			row.qtySrc -= row.qtyDst;
+		}
+		any |= row.qtyDst > 0;
+	}
+	if (any)
+	{
+		_txtOrdered->setVisible(true);
+		_txtCost->setX(_txtCost->getX() - 22);
+		_lstItems->setColumns(5, 128, 50, 23, 54, 32);
+	}
 }
 
 /**
@@ -735,10 +774,14 @@ void PurchaseState::updateList()
 				name.insert(0, "  ");
 			}
 		}
-		std::ostringstream ssQty, ssAmount;
+		std::ostringstream ssQty, ssOrdered, ssAmount;
 		ssQty << _items[i].qtySrc;
+		if (_items[i].qtyDst > 0)
+		{
+			ssOrdered << "+" << _items[i].qtyDst;
+		}
 		ssAmount << _items[i].amount;
-		_lstItems->addRow(4, name.c_str(), Unicode::formatFunding(_items[i].cost).c_str(), ssQty.str().c_str(), ssAmount.str().c_str());
+		_lstItems->addRow(5, name.c_str(), Unicode::formatFunding(_items[i].cost).c_str(), ssQty.str().c_str(), ssOrdered.str().c_str(), ssAmount.str().c_str());
 		_rows.push_back(i);
 		if (_items[i].amount > 0)
 		{
@@ -1306,7 +1349,7 @@ void PurchaseState::updateItemStrings()
 	_txtPurchases->setText(tr("STR_COST_OF_PURCHASES").arg(Unicode::formatFunding(_total)));
 	std::ostringstream ss, ss5;
 	ss << getRow().amount;
-	_lstItems->setCellText(_sel, 3, ss.str());
+	_lstItems->setCellText(_sel, 4, ss.str());
 	if (getRow().amount > 0)
 	{
 		_lstItems->setRowColor(_sel, _lstItems->getSecondaryColor());
