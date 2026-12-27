@@ -114,6 +114,11 @@ EOF
       run -fireAssault $v -fireTest "$U/assault_$v.jsonl"
       outs+=("$U/assault_$v.jsonl")
     done
+    # TFTD_Terror_Sites (if imported): the cargo ship's main deck breaks open into the hold
+    if [ "$tftd" = true ]; then
+      run -fireDeck 1 -fireSeed 3 -fireTest "$U/deck.jsonl"
+      outs+=("$U/deck.jsonl")
+    fi
     # Mars_Ruins (if imported): ruin sites and the pyramid spawn on their research, give their bounty, stop at the key
     if [ "$mars" = true ]; then
       run -fireMars 1 -fireTest "$U/mars.jsonl"
