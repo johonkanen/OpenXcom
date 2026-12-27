@@ -31,6 +31,8 @@ class GeoscapeState;
  * Run the game with "-fireTest <results file>": it builds a quick battle,
  * runs the fire scenarios, writes one JSON line per check and quits.
  */
+class SavedBattleGame;
+class BattleUnit;
 namespace FireTest
 {
 	/// Was the game started with -fireTest?
@@ -40,6 +42,8 @@ namespace FireTest
 	/// Is a test battle under way?
 	bool running();
 /// Tells the runner that a debriefing was closed.
+/// A unit arrived on the next tile of its walk.
+void stepped(SavedBattleGame *save, BattleUnit *unit);
 void debriefed(Game *game);
 	/// Drive the tests; called once per battlescape frame.
 	void think(BattlescapeState *bs);

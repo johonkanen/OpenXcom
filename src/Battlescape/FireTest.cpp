@@ -142,6 +142,10 @@ struct Runner
 	std::vector<std::string> trunksDone;
 	bool breach = false;       // -fireBreach 1: UFO interior walls vs high explosive and heavy lasers (on -fireUfo, default abductor)
 	std::string makeSave;      // -fireMakeSave <file>: write a new-game save with terror sites next to the base, then quit
+	bool civilians = false;    // -fireCivilians 1 with -fireLook and -fireTurns: fires beside every civilian, then watch them
+	int fleeRange = -1;        // -fireFleeRange <n>: overrides fireAiCivilianFleeRange
+	int civSteps = 0, civIntoFire = 0;                       // steps of civilians, those from safe ground into fire
+	std::set<int> civIds, civBurnt;
 	int turns = 0;             // -fireTurns <n> with -fireLook: then play n full turns, the aliens moving and fighting
 	int turnsPlayed = 0;
 	Uint32 turnsStart = 0;
@@ -531,6 +535,124 @@ void testPathAroundFirewall(SavedBattleGame *save)
 	}
 	report("path_around_firewall", pass, d.str());
 	extinguish(save, c, w, h);
+}
+
+int fireDistanceSq(SavedBattleGame *save, Position p)
+{
+	int best = 1000000;
+	for (int i = 0; i < save->getMapSizeXYZ(); ++i)
+		if (save->getTile(i)->getFire() > 0)
+		{
+			const Position f = save->getTileCoords(i);
+			best = std::min(best, Position::distance2dSq(p, f) + 9 * (p.z - f.z) * (p.z - f.z));
+		}
+	return best;
+}
+
+/// fireAiCivilianFleeRange: civilians run from a fire nearby, never step into one, and find the way out of one.
+void testCiviliansAndFire(SavedBattleGame *save)
+{
+	const int w = 13, h = 9;
+	Position c;
+	if (!findOpenArea(save, w, h, c)) { report("civilian_runs_from_fire", false, "no open area"); return; }
+	const int range = Mod::FIRE_AI_CIVILIAN_FLEE_RANGE;
+	const bool on = range > 0;
+	auto think = [&](BattleUnit *u) { BattleAction a; a.actor = u; a.number = 0; u->getAIModule()->think(&a); return a; };
+	auto pathTo = [&](BattleUnit *u, Position to) { save->getPathfinding()->calculate(u, to, BAM_NORMAL); std::vector<Position> cells = walkPath(save, u); save->getPathfinding()->abortPath(); return cells; };
+	{
+		// a burning line two tiles away
+		for (int dy = 1; dy <= 7; ++dy) burn(save, c + Position(3, dy, 0));
+		BattleUnit *u = spawn(save, "MALE_CIVILIAN", FACTION_NEUTRAL, c + Position(5, 4, 0));
+		const BattleAction a = think(u);
+		const Position to = a.type == BA_WALK ? a.target : u->getPosition();
+		const std::vector<Position> cells = pathTo(u, to);
+		const double dist = std::sqrt((double)fireDistanceSq(save, to));
+		std::ostringstream d;
+		d << "flee range " << range << ": from 2 tiles beside a fire " << (a.type == BA_WALK ? "walks to " + str(to) : std::string("stays")) << ", " << dist << " tiles from it"
+		  << (anyBurning(save, cells) ? ", through fire" : "") << (a.finalAction ? ", and stays there" : "") << (on ? "" : " (off: informational)");
+		report("civilian_runs_from_fire", !on || (a.type == BA_WALK && dist > range && !anyBurning(save, cells) && a.finalAction), d.str());
+		retire(save, u);
+		extinguish(save, c, w, h);
+	}
+	{
+		// a ring of fire: nobody walks through it, in either direction; aliens and stock civilians do
+		for (int dy = -2; dy <= 2; ++dy)
+			for (int dx = -2; dx <= 2; ++dx)
+				if (std::max(std::abs(dx), std::abs(dy)) == 2) burn(save, c + Position(6 + dx, 4 + dy, 0));
+		std::ostringstream d;
+		bool pass = true;
+		for (bool inside : { true, false })
+		{
+			const Position in = c + Position(6, 4, 0), out = c + Position(11, 4, 0);
+			BattleUnit *u = spawn(save, "FEMALE_CIVILIAN", FACTION_NEUTRAL, inside ? in : out);
+			const size_t steps = pathTo(u, inside ? out : in).size();
+			const BattleAction a = think(u);
+			const std::vector<Position> cells = a.type == BA_WALK ? pathTo(u, a.target) : std::vector<Position>();
+			d << (inside ? "inside" : "outside") << " a ring of fire: path across " << (steps ? "yes" : "none") << ", own move " << (cells.empty() ? "none" : "to " + str(cells.back()))
+			  << (anyBurning(save, cells) ? " through fire; " : "; ");
+			pass = pass && (on ? steps == 0 && !anyBurning(save, cells) : steps > 0);
+			u->setStatusForTest(STATUS_PANICKING);
+			const size_t panic = pathTo(u, inside ? out : in).size();
+			u->setStatusForTest(STATUS_STANDING);
+			d << "in panic " << (panic ? "yes" : "none") << "; ";
+			pass = pass && (on ? panic == 0 : panic > 0);
+			retire(save, u);
+		}
+		BattleUnit *alien = spawn(save, "STR_SECTOID_SOLDIER", FACTION_HOSTILE, c + Position(6, 4, 0));
+		const size_t steps = pathTo(alien, c + Position(11, 4, 0)).size();
+		d << "a sectoid " << (steps ? "still can" : "cannot");
+		report("civilian_never_enters_fire", pass && steps > 0, d.str());
+		retire(save, alien);
+		extinguish(save, c, w, h);
+	}
+	{
+		// in the middle of a 5 x 5 blaze
+		for (int dy = -2; dy <= 2; ++dy) for (int dx = -2; dx <= 2; ++dx) burn(save, c + Position(6 + dx, 4 + dy, 0));
+		BattleUnit *u = spawn(save, "MALE_CIVILIAN", FACTION_NEUTRAL, c + Position(6, 4, 0));
+		const BattleAction a = think(u);
+		const std::vector<Position> cells = a.type == BA_WALK ? pathTo(u, a.target) : std::vector<Position>();
+		int burning = 0;
+		bool backIn = false, wasOut = false;
+		for (const Position &p : cells) { const bool f = save->getTile(p)->getFire() > 0; burning += f; backIn = backIn || (f && wasOut); wasOut = wasOut || !f; }
+		std::ostringstream d;
+		d << "from the middle of a 5 x 5 blaze " << (cells.empty() ? "stays" : "to " + str(cells.back())) << ", " << burning << " burning tiles on the way" << (on ? "" : " (off: informational)");
+		report("civilian_leaves_blaze", !on || (!cells.empty() && wasOut && !backIn && burning <= 2 && !save->getTile(cells.back())->getFire()), d.str());
+		retire(save, u);
+		extinguish(save, c, w, h);
+	}
+}
+
+/// -fireCivilians: a 3 x 3 fire two tiles from every civilian, on the side with room; one alien stays to keep the battle going
+void setupCivilians(SavedBattleGame *save)
+{
+	bool one = false;
+	for (auto *u : *save->getUnits())
+	{
+		if (u->isOut()) continue;
+		if (u->getFaction() == FACTION_HOSTILE) { if (one) u->instaKill(); one = true; }
+	}
+	save->reviveUnconsciousUnits(false);
+	int fires = 0;
+	for (auto *u : *save->getUnits())
+	{
+		if (u->isOut() || u->getFaction() != FACTION_NEUTRAL) continue;
+		runner.civIds.insert(u->getId());
+		const Position p = u->getPosition();
+		for (const Position &side : { Position(1, 0, 0), Position(0, 1, 0), Position(-1, 0, 0), Position(0, -1, 0) })
+		{
+			const Position m = p + Position(side.x * 3, side.y * 3, 0);
+			const Tile *t = save->getTile(m);
+			if (!t || t->hasNoFloor(save) || t->getUnit()) continue;
+			for (int dy = -1; dy <= 1; ++dy)
+				for (int dx = -1; dx <= 1; ++dx)
+				{
+					Tile *b = save->getTile(m + Position(dx, dy, 0));
+					if (b && !b->hasNoFloor(save) && !b->getUnit()) { b->setFire(8); b->setSmoke(8); ++fires; }
+				}
+			break;
+		}
+	}
+	report("civilians_setup", !runner.civIds.empty() && fires > 0, std::to_string(runner.civIds.size()) + " civilians, " + std::to_string(fires) + " burning tiles, flee range " + std::to_string(Mod::FIRE_AI_CIVILIAN_FLEE_RANGE));
 }
 
 void testAiLeavesFire(SavedBattleGame *save, const std::string &type, int fireRadius)
@@ -1936,6 +2058,7 @@ void runStaticTests(SavedBattleGame *save)
 	testGrenadeReach(save);
 	testFireThroughDoorway(save);
 	testPathAroundFirewall(save);
+	testCiviliansAndFire(save);
 	if (Mod::FIRE_AI_AVOID_STANDING)
 	{
 		testAiLeavesFire(save, "STR_CYBERDISC_TERRORIST", 0);
@@ -2348,6 +2471,14 @@ bool running()
 
 void finishAssault(Game *game);
 
+void stepped(SavedBattleGame *save, BattleUnit *unit)
+{
+	if (!runner.civilians || !runner.civIds.count(unit->getId()) || unit->getFaction() != FACTION_NEUTRAL) return;
+	++runner.civSteps;
+	const Tile *from = save->getTile(unit->getLastPosition()), *to = save->getTile(unit->getPosition());
+	if (to && to->getFire() > 0 && !(from && from->getFire() > 0)) ++runner.civIntoFire;
+}
+
 /// The debriefing closed. A -fireTurns battle that ended by itself is done here: no battle is left to think.
 void debriefed(Game *game)
 {
@@ -2547,6 +2678,8 @@ bool requested()
 		{
 			runner.lookTerrain = args[i + 1];
 		}
+		if (args[i] == "-fireCivilians") runner.civilians = args[i + 1] != "0";
+		if (args[i] == "-fireFleeRange") runner.fleeRange = atoi(args[i + 1].c_str());
 		if (args[i] == "-fireTurns")
 		{
 			runner.turns = std::stoi(args[i + 1]);
@@ -3774,6 +3907,7 @@ void think(BattlescapeState *bs)
 	switch (runner.phase)
 	{
 	case Phase::Static:
+		if (runner.fleeRange >= 0) Mod::FIRE_AI_CIVILIAN_FLEE_RANGE = runner.fleeRange;
 		runner.out << "{\"config\":{\"fireIgniteChance\":" << Mod::FIRE_IGNITE_CHANCE
 			<< ",\"fireIgniteOnEnter\":" << Mod::FIRE_IGNITE_ON_ENTER
 			<< ",\"fireStopOnIgnite\":" << (Mod::FIRE_STOP_ON_IGNITE ? "true" : "false")
@@ -4040,6 +4174,7 @@ void think(BattlescapeState *bs)
 						for (auto *u : *save->getUnits())
 							if (u->getFaction() == FACTION_HOSTILE && !u->isOut() && (u->getType() != "STR_TENTACULAT_TERRORIST" || Position::distance2d(u->getPosition(), runner.lookSpots[0]) > 6)) u->instaKill();
 				}
+				if (runner.civilians) setupCivilians(save);
 				runner.turnsStart = nowMs();
 				runner.phase = Phase::Turns;
 				break;
@@ -4060,7 +4195,20 @@ void think(BattlescapeState *bs)
 	}
 	case Phase::Turns:
 	{
+		if (runner.civilians)
+			for (auto *u : *save->getUnits()) if (runner.civIds.count(u->getId()) && u->getFire() > 0) runner.civBurnt.insert(u->getId());
 		if (save->getSide() != FACTION_PLAYER || bs->getBattleGame()->isBusy() || !bs->getBattleGame()->getStates().empty()) break;
+		if (runner.civilians)
+		{
+			int alive = 0, near = 0;
+			for (auto *u : *save->getUnits())
+				if (runner.civIds.count(u->getId()) && !u->isOut()) { ++alive; near += fireDistanceSq(save, u->getPosition()) <= 16; }
+			const bool on = Mod::FIRE_AI_CIVILIAN_FLEE_RANGE > 0;
+			std::ostringstream d;
+			d << "after " << runner.turnsPlayed << " turns " << alive << " of " << runner.civIds.size() << " civilians up, " << near << " within 4 tiles of fire, " << runner.civBurnt.size() << " have burnt, "
+			  << runner.civSteps << " steps, " << runner.civIntoFire << " from safe ground into fire";
+			report("civilians_turn_" + std::to_string(runner.turnsPlayed), !on || runner.civIntoFire == 0, d.str());
+		}
 		std::map<std::string, int> alive;
 		int soldiers = 0;
 		for (auto *u : *save->getUnits())

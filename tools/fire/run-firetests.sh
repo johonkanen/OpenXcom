@@ -114,6 +114,9 @@ EOF
       run -fireAssault $v -fireTest "$U/assault_$v.jsonl"
       outs+=("$U/assault_$v.jsonl")
     done
+    # fireAiCivilianFleeRange: fires beside every civilian of a city, then 6 turns: nobody steps into fire (overhaul)
+    run -fireUfo none -fireLook URBAN -fireMission STR_TERROR_MISSION -fireCivilians 1 -fireTurns 6 -fireSeed 2 -fireTest "$U/civilians.jsonl"
+    outs+=("$U/civilians.jsonl")
     # TFTD_Terror_Sites (if imported): the floors of the cargo ship (1, 2) and the cruise ship (3, 4) break open
     if [ "$tftd" = true ]; then
       for part in 1 2 3 4; do

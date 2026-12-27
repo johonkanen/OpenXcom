@@ -18,6 +18,7 @@
  */
 
 #include "UnitWalkBState.h"
+#include "FireTest.h"
 #include "MeleeAttackBState.h"
 #include "TileEngine.h"
 #include "Pathfinding.h"
@@ -215,6 +216,7 @@ void UnitWalkBState::think()
 				}
 			}
 
+			if (FireTest::running()) FireTest::stepped(_parent->getSave(), _unit);
 			// stepping onto a burning tile can set the unit alight (fireIgniteOnEnter)
 			const bool caughtFire = !_falling && _unit->catchFireFromTerrain(_parent->getSave());
 
