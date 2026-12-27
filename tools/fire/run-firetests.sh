@@ -114,9 +114,9 @@ EOF
       run -fireAssault $v -fireTest "$U/assault_$v.jsonl"
       outs+=("$U/assault_$v.jsonl")
     done
-    # TFTD_Terror_Sites (if imported): the cargo ship's main deck and the floors of its lower decks break open
+    # TFTD_Terror_Sites (if imported): the floors of the cargo ship (1, 2) and the cruise ship (3, 4) break open
     if [ "$tftd" = true ]; then
-      for part in 1 2; do
+      for part in 1 2 3 4; do
         run -fireDeck $part -fireSeed 3 -fireTest "$U/deck$part.jsonl"
         outs+=("$U/deck$part.jsonl")
       done

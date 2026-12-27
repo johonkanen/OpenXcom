@@ -135,7 +135,8 @@ struct Runner
 	std::string supportTerrain; // -fireSupport <terrain>: only the building support scan, on that terrain
 	std::string ufoType = "STR_SMALL_SCOUT"; // -fireUfo <type|none>: UFO on the map (none: no UFO, mission from -fireMission)
 	std::string missionType = "STR_UFO_GROUND_ASSAULT"; // -fireMission <type>: used when -fireUfo none
-	bool deck = false;         // -fireDeck 1|2: the breakable floors of the cargo ship's part one or two (TFTD_Terror_Sites), then screenshots of the holes
+	bool deck = false;         // -fireDeck 1|2|3|4: the breakable floors of the cargo ship's part one or two, the cruise ship's part one or two
+	int deckPart = 1;          // (TFTD_Terror_Sites), then screenshots of the holes
 	bool collapse = false;     // -fireCollapse 1|<terrain>: building collapse tests (1 = URBAN)
 	std::string collapseTerrain = "URBAN";
 	std::vector<std::string> trunksDone;
@@ -1380,22 +1381,26 @@ void runBreachTests(SavedBattleGame *save)
 	report("breach_heavy_weapons", modded ? l.first >= 10 && pl.first >= 2 * l.first && pl.second < 100 && l.second < 100 : l.first < pl.first, d.str());
 }
 
-/// TFTD_Terror_Sites: the cargo ship's main deck (part one) and the floors of its lower decks (part two) break open
+/// TFTD_Terror_Sites: the floors of the cargo ship and the cruise ship (two parts each) break open
 /// where there is somewhere safe to fall (tools/tftd_import.py, open_ship_floors).
 void runDeckTests(SavedBattleGame *save)
 {
 	const Mod *mod = save->getMod();
 	TileEngine *te = save->getTileEngine();
 	const int level = save->getMapSizeX() * save->getMapSizeY();
-	const std::string part = runner.missionType == "STR_UFO_CARGO_SHIP_P2" ? "deck2_" : "deck_";
-	auto isAny = [&](const Tile *t, std::initializer_list<int> plates)
+	const std::string part = runner.deckPart == 4 ? "cruise2_" : runner.deckPart == 3 ? "cruise_" : runner.deckPart == 2 ? "deck2_" : "deck_";
+	typedef std::map<std::string, std::vector<int> > Plates;   // terrain set -> floor plates (SHIP_PLATES in tftd_import.py)
+	const Plates opens = { { "CARGO1", { 98, 30, 32 } }, { "LINERA", { 99, 101, 103, 105, 107, 109 } }, { "LINERD", { 23, 25 } } };
+	const Plates stays = { { "CARGO1", { 55, 46, 48 } }, { "LINERA", { 49, 62, 53, 87, 67, 24 } }, { "LINERD", { 8, 0 } } };
+	auto isAny = [&](const Tile *t, const Plates &plates)
 	{
 		const MapData *m = t->getMapData(O_FLOOR);
-		if (!m || m->getDataset()->getName() != "CARGO1") return false;
-		for (int index : plates) if (m == m->getDataset()->getObject(index)) return true;
+		auto set = m ? plates.find(m->getDataset()->getName()) : plates.end();
+		if (set == plates.end()) return false;
+		for (int index : set->second) if (index < (int)m->getDataset()->getSize() && m == m->getDataset()->getObject(index)) return true;
 		return false;
 	};
-	auto breakable = [&](const Tile *t) { return isAny(t, { 98, 30, 32 }); };
+	auto breakable = [&](const Tile *t) { return isAny(t, opens); };
 	// where one lands when the floor of tile i goes
 	auto landing = [&](int i) { do i -= level; while (i >= level && !save->getTile(i)->getMapData(O_FLOOR)); return i; };
 	auto scorched = [&]() { int n = 0; for (int i = 0; i < level; ++i) if (save->getTile(i)->getMapData(O_FLOOR) == MapDataSet::getScorchedEarthTile()) ++n; return n; };
@@ -1405,7 +1410,7 @@ void runDeckTests(SavedBattleGame *save)
 		int plain = 0;
 		std::map<int, int> perLevel;
 		for (int i : deck) ++perLevel[i / level];
-		for (int i = level; i < save->getMapSizeXYZ(); ++i) if (isAny(save->getTile(i), { 55, 46, 48 })) ++plain;
+		for (int i = level; i < save->getMapSizeXYZ(); ++i) if (isAny(save->getTile(i), stays)) ++plain;
 		const int fell = te->collapseUnsupported();
 		report(part + "plates", deck.size() > 400 && fell == 0, std::to_string(deck.size()) + " floor tiles can break open (level 1: " + std::to_string(perLevel[1]) + ", 2: " + std::to_string(perLevel[2])
 			+ ", 3: " + std::to_string(perLevel[3]) + "), " + std::to_string(plain) + " cannot; "
@@ -1435,6 +1440,14 @@ void runDeckTests(SavedBattleGame *save)
 			{
 				man->setTile(nullptr, save);
 				bool ok = save->setUnitPosition(man, save->getTile(l)->getPosition());
+				const MapData *object = save->getTile(l)->getMapData(O_OBJECT);
+				if (!ok && object && object->getTerrainLevel() < 0 && object->getTUCost(MT_WALK) < 255)
+				{
+					// a stair step: nobody is placed there, but one can fall on it
+					man->setTile(save->getTile(l), save);
+					man->setPosition(save->getTile(l)->getPosition());
+					ok = true;
+				}
 				if (ok)
 				{
 					save->getPathfinding()->setUnit(man);
@@ -1494,12 +1507,14 @@ void runDeckTests(SavedBattleGame *save)
 		bool pass = true;
 		int done = 0;
 		runner.lookSpots.clear();
+		// open floor two tiles around, or one where the rooms are too small for that
+		for (int around = 2; around > 0 && done < 2; --around)
 		for (size_t k = deck.size() / 3; k < deck.size() && done < 4; ++k)
 		{
 			const Position p = save->getTile(deck[k])->getPosition();
 			bool clear = true;
-			for (int dy = -2; dy <= 2 && clear; ++dy)
-				for (int dx = -2; dx <= 2 && clear; ++dx)
+			for (int dy = -around; dy <= around && clear; ++dy)
+				for (int dx = -around; dx <= around && clear; ++dx)
 				{
 					const Tile *t = save->getTile(p + Position(dx, dy, 0)), *b = save->getTile(p + Position(dx, dy, -1));
 					clear = t && b && breakable(t) && !b->getMapData(O_OBJECT) && !b->getMapData(O_WESTWALL) && !b->getMapData(O_NORTHWALL);
@@ -1524,8 +1539,8 @@ void runDeckTests(SavedBattleGame *save)
 
 		// the worst a squad can do: blaster bombs between crates and pillars, and inside the cabins, must not bring a whole floor down
 		const RuleItem *blaster = mod->getItem("STR_BLASTER_BOMB", true);
-		const bool partTwo = part == "deck2_";
-		for (const Position &want : partTwo ? std::vector<Position>{ Position(19, 29, 2) } : std::vector<Position>{ Position(16, 35, 1), Position(6, 33, 2) })
+		const std::vector<Position> spots[] = { { Position(16, 35, 1), Position(6, 33, 2) }, { Position(19, 29, 2) }, { Position(19, 48, 1), Position(15, 45, 2) }, { Position(15, 31, 2), Position(15, 49, 3) } };
+		for (const Position &want : spots[runner.deckPart - 1])
 		{
 			Position p(-1, -1, -1);
 			for (int i : deck)
@@ -2513,9 +2528,10 @@ bool requested()
 		if (args[i] == "-fireDeck" && args[i + 1] != "0")
 		{
 			runner.deck = true;
-			runner.lookTerrain = "CARGO";
+			runner.deckPart = std::min(4, std::max(1, atoi(args[i + 1].c_str())));
+			runner.lookTerrain = runner.deckPart == 4 ? "LINERB" : runner.deckPart == 3 ? "LINERT" : "CARGO";
 			runner.ufoType = "none";
-			runner.missionType = "STR_UFO_CARGO_SHIP_P" + args[i + 1];
+			runner.missionType = std::string(runner.deckPart > 2 ? "STR_UFO_CRUISE_SHIP_P" : "STR_UFO_CARGO_SHIP_P") + (runner.deckPart % 2 ? "1" : "2");
 		}
 		if (args[i] == "-fireBreach")
 		{
