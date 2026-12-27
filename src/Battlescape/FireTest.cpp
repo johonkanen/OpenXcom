@@ -4200,12 +4200,12 @@ void think(BattlescapeState *bs)
 		if (save->getSide() != FACTION_PLAYER || bs->getBattleGame()->isBusy() || !bs->getBattleGame()->getStates().empty()) break;
 		if (runner.civilians)
 		{
-			int alive = 0, near = 0;
+			int alive = 0, closeToFire = 0;
 			for (auto *u : *save->getUnits())
-				if (runner.civIds.count(u->getId()) && !u->isOut()) { ++alive; near += fireDistanceSq(save, u->getPosition()) <= 16; }
+				if (runner.civIds.count(u->getId()) && !u->isOut()) { ++alive; closeToFire += fireDistanceSq(save, u->getPosition()) <= 16; }
 			const bool on = Mod::FIRE_AI_CIVILIAN_FLEE_RANGE > 0;
 			std::ostringstream d;
-			d << "after " << runner.turnsPlayed << " turns " << alive << " of " << runner.civIds.size() << " civilians up, " << near << " within 4 tiles of fire, " << runner.civBurnt.size() << " have burnt, "
+			d << "after " << runner.turnsPlayed << " turns " << alive << " of " << runner.civIds.size() << " civilians up, " << closeToFire << " within 4 tiles of fire, " << runner.civBurnt.size() << " have burnt, "
 			  << runner.civSteps << " steps, " << runner.civIntoFire << " from safe ground into fire";
 			report("civilians_turn_" + std::to_string(runner.turnsPlayed), !on || runner.civIntoFire == 0, d.str());
 		}
