@@ -459,6 +459,7 @@ public:
 	static bool FIRE_AI_PATH_COST_SCALED; // multiply FIRE_AI_PATH_COST by the unit's armor fire modifier
 	static int FIRE_AI_ESCAPE_PENALTY;    // escape-tile score penalty for burning tiles
 	static bool FIRE_AI_AVOID_STANDING;   // AI leaves burning tiles first and never picks them to shoot or ambush from
+	static int FIRE_AI_CIVILIAN_FLEE_RANGE; // >0: civilians run from fire within this many tiles and never step into it (0 = stock)
 	static int FIRE_SPREAD_UP_DIVISOR;    // >0: fire also tries to ignite the tile above with smoke / divisor
 	static bool FIRE_TRIGGERS_SELF_DESTRUCT; // units that explode on death (Cyberdisc) also explode when fire kills them
 	static int FIRE_SPREAD_UP_BONUS;      // flat % added to the upward ignite chance (needs FIRE_SPREAD_UP_DIVISOR > 0)

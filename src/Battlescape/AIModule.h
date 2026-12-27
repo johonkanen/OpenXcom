@@ -57,6 +57,7 @@ private:
 	bool _rifle, _melee, _blaster, _grenade;
 	bool _traceAI, _didPsi;
 	bool _testForceEvaluate = false;
+	std::vector<Position> _fires; // burning tiles, only filled in for civilians who run from fire
 	int _AIMode, _intelligence, _closestDist;
 	Node *_fromNode, *_toNode;
 	bool _foundBaseModuleToDestroy;
@@ -113,6 +114,12 @@ public:
 	bool onFire() const;
 	/// The unit's ruleset fireReaction (normal for units without unit rules).
 	int fireReaction() const;
+	/// How far is this position from the nearest fire (large if nothing burns)?
+	int distanceToFire(Position pos) const;
+	/// Where would walking to this target leave us when the time units run out?
+	Position endOfWalk(Position target) const;
+	/// Civilians: if there is fire nearby, run to where there is none (fireAiCivilianFleeRange).
+	bool runFromFire(BattleAction *action);
 	/// If standing in fire, walk to the nearest reachable tile that is not burning.
 	bool leaveFire(BattleAction *action);
 	/// Test hook (fire-tests branch): run the combat firing-position search. Returns true and the spot if one was found.
