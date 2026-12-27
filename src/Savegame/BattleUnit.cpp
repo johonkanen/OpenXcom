@@ -720,6 +720,7 @@ void BattleUnit::load(const YAML::YamlNodeReader& node, const Mod *mod, const Sc
 	reader.tryRead("killedBy", _killedBy);
 	reader.tryRead("kills", _kills);
 	reader.tryRead("dontReselect", _dontReselect);
+	reader.tryRead("actedThisTurn", _actedThisTurn);
 	reader.tryRead("aiMedikitUsed", _aiMedikitUsed);
 	_charging = 0;
 	if ((_spawnUnit = mod->getUnit(reader["spawnUnit"].readVal<std::string>(""), false))) // ignore bugged types
@@ -845,6 +846,8 @@ void BattleUnit::save(YAML::YamlNodeWriter writer, const ScriptGlobal *shared) c
 		writer.write("kills", _kills);
 	if (_faction == FACTION_PLAYER && _dontReselect)
 		writer.write("dontReselect", _dontReselect);
+	if (_faction == FACTION_PLAYER && _actedThisTurn)
+		writer.write("actedThisTurn", _actedThisTurn);
 	if (_aiMedikitUsed)
 		writer.write("aiMedikitUsed", _aiMedikitUsed);
 	if (_previousOwner)
@@ -2331,6 +2334,7 @@ bool BattleUnit::spendTimeUnits(int tu)
 	if (tu <= _tu)
 	{
 		_tu -= tu;
+		if (tu > 0) _actedThisTurn = true;
 		return true;
 	}
 	else
@@ -2364,6 +2368,7 @@ bool BattleUnit::spendEnergy(int energy)
 void BattleUnit::spendCost(const RuleItemUseCost& cost)
 {
 	_tu -= cost.Time;
+	if (cost.Time > 0) _actedThisTurn = true;
 	_energy -= cost.Energy;
 	_morale -= cost.Morale;
 	_health -= cost.Health;
@@ -2863,6 +2868,7 @@ void BattleUnit::prepareNewTurn(bool fullProcess)
 
 	_hitByFire = false;
 	_dontReselect = false;
+	_actedThisTurn = false;
 	_aiMedikitUsed = false;
 	_motionPoints = 0;
 
@@ -3010,6 +3016,16 @@ void BattleUnit::allowReselect()
 	_dontReselect = false;
 }
 
+
+/**
+ * Can this unit still act, and has it not done anything (spent any time units) this turn?
+ * Units marked "don't reselect" are taken as done.
+ * @param faction The side whose turn it is.
+ */
+bool BattleUnit::isUnmoved(UnitFaction faction) const
+{
+	return isSelectable(faction, true, false) && !_actedThisTurn && _tu > 0;
+}
 
 /**
  * Check whether reselecting this unit is allowed.
@@ -5717,6 +5733,7 @@ BattleItem *BattleUnit::getSpecialIconWeapon(BattleType &type) const
  */
 void BattleUnit::recoverTimeUnits()
 {
+	_actedThisTurn = false;
 	updateUnitStats(true, false);
 }
 

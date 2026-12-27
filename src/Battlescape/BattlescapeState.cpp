@@ -191,6 +191,8 @@ BattlescapeState::BattlescapeState() :
 		_numVisibleUnit[i] = new NumberText(15, 12, _btnVisibleUnit[i]->getX() + 6 , _btnVisibleUnit[i]->getY() + 4);
 	}
 	_numVisibleUnit[9]->setX(_numVisibleUnit[9]->getX() - 2); // center number 10
+	_btnUnmoved = new InteractiveSurface(15, 12, x + 5, y - 24); // above the tooltip
+	_numUnmoved = new NumberText(15, 12, _btnUnmoved->getX() + 6, _btnUnmoved->getY() + 4);
 	_warning = new WarningMessage(224, 24, x + 48, y + 32);
 	_btnLaunch = new BattlescapeButton(32, 24, screenWidth - 32, 0); // we need screenWidth, because that is independent of the black bars on the screen
 	_btnLaunch->setVisible(false);
@@ -378,6 +380,8 @@ BattlescapeState::BattlescapeState() :
 		add(_btnVisibleUnit[i]);
 		add(_numVisibleUnit[i]);
 	}
+	add(_btnUnmoved);
+	add(_numUnmoved);
 	add(_warning, "warning", "battlescape", _icons);
 	add(_txtDebug);
 	add(_txtTooltip, "textTooltip", "battlescape", _icons);
@@ -491,7 +495,7 @@ BattlescapeState::BattlescapeState() :
 	_btnNextSoldier->onMouseIn((ActionHandler)&BattlescapeState::txtTooltipIn);
 	_btnNextSoldier->onMouseOut((ActionHandler)&BattlescapeState::txtTooltipOut);
 
-	if (Options::oxceSwapDontReselectActions)
+	if (Options::oxceSwapDontReselectActions && !Options::battleUnmovedUnits)
 	{
 		_btnNextStop->onMouseClick((ActionHandler)&BattlescapeState::btnNextStopMClick, SDL_BUTTON_LEFT);
 		_btnNextStop->onMouseClick((ActionHandler)&BattlescapeState::btnNextStopRClick, SDL_BUTTON_RIGHT);
@@ -505,7 +509,7 @@ BattlescapeState::BattlescapeState() :
 		_btnNextStop->onMouseClick((ActionHandler)&BattlescapeState::btnNextStopMClick, SDL_BUTTON_MIDDLE);
 		_btnNextStop->onKeyboardPress((ActionHandler)&BattlescapeState::btnNextStopLClick, Options::keyBattleDeselectUnit);
 	}
-	_btnNextStop->setTooltip("STR_DESELECT_UNIT");
+	_btnNextStop->setTooltip(Options::battleUnmovedUnits ? "STR_NEXT_UNMOVED_UNIT" : "STR_DESELECT_UNIT");
 	_btnNextStop->onMouseIn((ActionHandler)&BattlescapeState::txtTooltipIn);
 	_btnNextStop->onMouseOut((ActionHandler)&BattlescapeState::txtTooltipOut);
 
@@ -646,6 +650,14 @@ BattlescapeState::BattlescapeState() :
 		_numVisibleUnit[i]->setColor(_indicatorTextColor);
 		_numVisibleUnit[i]->setValue(i+1);
 	}
+	_btnUnmoved->onMouseClick((ActionHandler)&BattlescapeState::btnUnmovedClick);
+	_btnUnmoved->onMouseClick((ActionHandler)&BattlescapeState::btnUnmovedClick, SDL_BUTTON_RIGHT);
+	_btnUnmoved->setTooltip("STR_NEXT_UNMOVED_UNIT");
+	_btnUnmoved->onMouseIn((ActionHandler)&BattlescapeState::txtTooltipIn);
+	_btnUnmoved->onMouseOut((ActionHandler)&BattlescapeState::txtTooltipOut);
+	_btnUnmoved->setVisible(false);
+	_numUnmoved->setColor(_indicatorTextColor);
+	_numUnmoved->setVisible(false);
 	_txtVisibleUnitTooltip[VISIBLE_MAX] = "STR_CENTER_ON_WOUNDED_FRIEND";
 	_txtVisibleUnitTooltip[VISIBLE_MAX+1] = "STR_CENTER_ON_DIZZY_FRIEND";
 
@@ -1304,6 +1316,11 @@ void BattlescapeState::btnNextSoldierClick(Action *action)
  */
 void BattlescapeState::btnNextStopLClick(Action *)
 {
+	if (Options::battleUnmovedUnits)
+	{
+		selectUnmovedUnit(Options::battleShiftPrevUnit && _game->isShiftPressed(true) ? -1 : 1);
+		return;
+	}
 	if (allowButtons())
 	{
 		// vanilla: next by ID + don't reselect
@@ -1334,6 +1351,11 @@ void BattlescapeState::btnNextStopMClick(Action *)
  */
 void BattlescapeState::btnNextStopRClick(Action *)
 {
+	if (Options::battleUnmovedUnits)
+	{
+		selectUnmovedUnit(-1);
+		return;
+	}
 	if (allowButtons())
 	{
 		// OXCE: previous unit (last marked as don't reselect)
@@ -1352,6 +1374,54 @@ void BattlescapeState::btnNextStopRClick(Action *)
 
 			_map->refreshSelectorPosition();
 		}
+	}
+}
+
+/**
+ * battleUnmovedUnits: selects the next or previous unit that has not acted this turn, and centers on it.
+ * @param dir 1 for the next, -1 for the previous.
+ */
+void BattlescapeState::selectUnmovedUnit(int dir)
+{
+	if (!allowButtons()) return;
+	BattleUnit *unit = _save->selectUnmovedUnit(dir);
+	if (!unit)
+	{
+		warning("STR_NO_UNMOVED_UNITS");
+		return;
+	}
+	updateSoldierInfo();
+	_map->getCamera()->centerOnPosition(unit->getPosition());
+	_battleGame->cancelAllActions();
+	_battleGame->getCurrentAction()->actor = unit;
+	_battleGame->setupCursor();
+	_map->refreshSelectorPosition();
+}
+
+/**
+ * Selects the next unit that has not acted this turn, the previous one with the right button.
+ * @param action Pointer to an action.
+ */
+void BattlescapeState::btnUnmovedClick(Action *action)
+{
+	const bool back = _game->isRightClick(action, true) || (Options::battleShiftPrevUnit && _game->isShiftPressed(true));
+	selectUnmovedUnit(back ? -1 : 1);
+}
+
+/**
+ * battleUnmovedUnits: shows how many units have not acted this turn, in a green box; nothing when all have.
+ */
+void BattlescapeState::updateUnmovedUnits()
+{
+	const int n = Options::battleUnmovedUnits && _save->getSide() == FACTION_PLAYER && !_save->isPreview() ? _save->countUnmovedUnits() : 0;
+	_btnUnmoved->setVisible(n > 0);
+	_numUnmoved->setVisible(n > 0);
+	if (n > 0)
+	{
+		_btnUnmoved->drawRect(0, 0, 15, 12, 15);
+		_btnUnmoved->drawRect(1, 1, 13, 10, _indicatorGreen);
+		_numUnmoved->setX(_btnUnmoved->getX() + (n > 9 ? 4 : 6));
+		_numUnmoved->setValue(n);
 	}
 }
 
@@ -2549,6 +2619,7 @@ void BattlescapeState::animate()
 	_map->animate(!_battleGame->isBusy());
 
 	blinkVisibleUnitButtons();
+	updateUnmovedUnits();
 	blinkHealthBar();
 
 	if (!_map->getProjectile())
