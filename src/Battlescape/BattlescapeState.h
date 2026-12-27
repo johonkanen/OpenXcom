@@ -66,6 +66,8 @@ private:
 	std::string _txtVisibleUnitTooltip[VISIBLE_MAX+2];
 	InteractiveSurface *_btnVisibleUnit[VISIBLE_MAX];
 	NumberText *_numVisibleUnit[VISIBLE_MAX];
+	InteractiveSurface *_btnUnmoved;
+	NumberText *_numUnmoved;
 	BattleUnit *_visibleUnit[VISIBLE_MAX];
 
 	WarningMessage *_warning;
@@ -149,6 +151,12 @@ public:
 	void btnInventoryClick(Action *action);
 	/// Handler for clicking the Center button.
 	void btnCenterClick(Action *action);
+	/// Selects the next or previous unit that has not acted this turn.
+	void selectUnmovedUnit(int dir);
+	/// Updates the count of units that have not acted this turn.
+	void updateUnmovedUnits();
+	/// Handler for clicking the count of units that have not acted.
+	void btnUnmovedClick(Action *action);
 	/// Handler for clicking the Next Soldier button.
 	void btnNextSoldierClick(Action *action);
 	/// Handler for clicking the Next Stop button.

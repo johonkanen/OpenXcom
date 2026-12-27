@@ -990,6 +990,36 @@ BattleUnit *SavedBattleGame::selectPlayerUnit(int dir, bool checkReselect, bool 
 }
 
 /**
+ * Counts the units of the current side that can act and have not done anything this turn.
+ */
+int SavedBattleGame::countUnmovedUnits() const
+{
+	return std::count_if(_units.begin(), _units.end(), [&](const BattleUnit *unit) { return unit->isUnmoved(_side); });
+}
+
+/**
+ * Selects the next unit that has not done anything this turn, in the order of selectPlayerUnit.
+ * @param dir 1 for the next, -1 for the previous.
+ * @return Pointer to the unit; null, with the selection unchanged, if every unit has acted.
+ */
+BattleUnit *SavedBattleGame::selectUnmovedUnit(int dir)
+{
+	const int n = (int)_units.size();
+	int start = std::find(_units.begin(), _units.end(), _selectedUnit) - _units.begin();
+	if (start == n) start = dir > 0 ? -1 : n; // nobody is selected
+	for (int i = 1; i <= n; ++i) // the selected unit itself comes last
+	{
+		BattleUnit *unit = _units[((start + dir * i) % n + n) % n];
+		if (unit->isUnmoved(_side))
+		{
+			_selectedUnit = unit;
+			return unit;
+		}
+	}
+	return nullptr;
+}
+
+/**
  * Selects the next closest player unit.
  * @param checkReselect Whether to check if we should reselect a unit.
  * @param setReselect Don't reselect a unit.

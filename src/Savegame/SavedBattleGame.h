@@ -383,6 +383,11 @@ public:
 	BattleUnit *selectPreviousPlayerUnit(bool checkReselect = false, bool setReselect = false, bool checkInventory = false);
 	/// Selects the next soldier.
 	BattleUnit *selectNextPlayerUnit(bool checkReselect = false, bool setReselect = false, bool checkInventory = false);
+	/// Counts the units that can act and have not done anything this turn.
+	int countUnmovedUnits() const;
+	/// Selects the next (1) or previous (-1) unit that has not done anything this turn.
+	BattleUnit *selectUnmovedUnit(int dir);
+	/// Selects the closest player unit.
 	BattleUnit *selectNextPlayerUnitByDistance(bool checkReselect = false, bool setReselect = false, bool checkInventory = false);
 	/// Selects the unit with position on map.
 	BattleUnit *selectUnit(Position pos);

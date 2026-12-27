@@ -107,6 +107,7 @@ private:
 	std::unordered_set<Tile *> _visibleTilesLookup;
 	int _tu, _energy, _health, _morale, _stunlevel, _mana;
 	bool _kneeled, _floating, _dontReselect, _aiMedikitUsed;
+	bool _actedThisTurn = false; // spent time units since they were last recovered
 	bool _haveNoFloorBelow = false;
 	int _currentArmor[SIDE_MAX], _maxArmor[SIDE_MAX];
 	int _fatalWounds[BODYPART_MAX];
@@ -416,6 +417,8 @@ public:
 	void dontReselect();
 	/// Reselect this unit
 	void allowReselect();
+	/// Can this unit act, and has not spent any time units this turn?
+	bool isUnmoved(UnitFaction faction) const;
 	/// Check whether reselecting this unit is allowed.
 	bool reselectAllowed() const;
 	/// Set fire.
