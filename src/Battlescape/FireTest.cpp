@@ -1703,8 +1703,47 @@ void testLaserRifleBursts(SavedBattleGame *save)
 		+ std::to_string(units) + " units (" + std::to_string(lo) + "-" + std::to_string(hi) + " TUs)");
 }
 
+/// battleUnmovedUnits: the units that have not spent time units this turn are counted, and only those are cycled.
+void testUnmovedUnits(SavedBattleGame *save)
+{
+	BattleUnit *selected = save->getSelectedUnit();
+	std::vector<BattleUnit*> squad;
+	std::vector<int> tus;
+	for (auto *u : *save->getUnits())
+		if (u->isSelectable(FACTION_PLAYER, false, false)) { squad.push_back(u); tus.push_back(u->getTimeUnits()); u->prepareNewTurn(false); }
+	const int n = (int)squad.size();
+	if (n < 4 || save->getSide() != FACTION_PLAYER) { report("unmoved_units", false, "needs a squad of 4 in the player's turn"); return; }
+	const int all = save->countUnmovedUnits();
+	squad[0]->spendTimeUnits(0);
+	const int nothing = save->countUnmovedUnits();
+	squad[0]->spendTimeUnits(1);  // acted
+	squad[1]->clearTimeUnits();   // cannot act (panicked, "zero TUs")
+	squad[2]->dontReselect();     // marked as done
+	const int left = save->countUnmovedUnits();
+	auto cycle = [&](int dir)
+	{
+		std::vector<BattleUnit*> seen;
+		save->setSelectedUnit(squad[0]);
+		for (int i = 0; i < n - 3; ++i) seen.push_back(save->selectUnmovedUnit(dir));
+		return seen;
+	};
+	auto forth = cycle(1), back = cycle(-1);
+	std::reverse(back.begin(), back.end());
+	const bool order = forth == std::vector<BattleUnit*>(squad.begin() + 3, squad.end()) && back == forth;
+	for (int i = 3; i < n; ++i) squad[i]->spendTimeUnits(1);
+	save->setSelectedUnit(squad[0]);
+	const bool none = save->countUnmovedUnits() == 0 && !save->selectUnmovedUnit(1) && save->getSelectedUnit() == squad[0];
+	for (auto *u : squad) u->prepareNewTurn(false);
+	const int again = save->countUnmovedUnits();
+	for (int i = 0; i < n; ++i) squad[i]->setTimeUnits(tus[i]);
+	save->setSelectedUnit(selected);
+	report("unmoved_units", all == n && nothing == n && left == n - 3 && order && none && again == n, std::to_string(n) + " soldiers: unmoved " + std::to_string(all) + ", after one acted, one has no TUs and one is marked done "
+		+ std::to_string(left) + "; cycling both ways visits just those " + (order ? "yes" : "no") + "; all moved: nobody selected " + (none ? "yes" : "no") + "; next turn " + std::to_string(again));
+}
+
 void runStaticTests(SavedBattleGame *save)
 {
+	testUnmovedUnits(save);
 	testLaserRifleBursts(save);
 	// big areas first, while the map still has plenty of open ground
 	testFireOutreachesHe(save); // 25 x 25: the biggest
