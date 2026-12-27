@@ -193,6 +193,7 @@ int Mod::FIRE_AI_PATH_COST;
 bool Mod::FIRE_AI_PATH_COST_SCALED;
 int Mod::FIRE_AI_ESCAPE_PENALTY;
 bool Mod::FIRE_AI_AVOID_STANDING;
+int Mod::FIRE_AI_CIVILIAN_FLEE_RANGE;
 int Mod::FIRE_SPREAD_UP_DIVISOR;
 int Mod::FIRE_SPREAD_UP_BONUS;
 bool Mod::FIRE_BLAST_FLOW;
@@ -286,6 +287,7 @@ void Mod::resetGlobalStatics()
 	FIRE_AI_PATH_COST_SCALED = false;
 	FIRE_AI_ESCAPE_PENALTY = 40;
 	FIRE_AI_AVOID_STANDING = false;
+	FIRE_AI_CIVILIAN_FLEE_RANGE = 0;
 	FIRE_SPREAD_UP_DIVISOR = 0;
 	FIRE_SPREAD_UP_BONUS = 0;
 	FIRE_BLAST_FLOW = false;
@@ -2817,6 +2819,7 @@ void Mod::loadConstants(const YAML::YamlNodeReader &reader)
 	reader.tryRead("fireAiPathCostScaled", FIRE_AI_PATH_COST_SCALED);
 	reader.tryRead("fireAiEscapePenalty", FIRE_AI_ESCAPE_PENALTY);
 	reader.tryRead("fireAiAvoidStanding", FIRE_AI_AVOID_STANDING);
+	reader.tryRead("fireAiCivilianFleeRange", FIRE_AI_CIVILIAN_FLEE_RANGE);
 	reader.tryRead("fireSpreadUpDivisor", FIRE_SPREAD_UP_DIVISOR);
 	reader.tryRead("fireSpreadUpBonus", FIRE_SPREAD_UP_BONUS);
 	reader.tryRead("fireBlastFlow", FIRE_BLAST_FLOW);

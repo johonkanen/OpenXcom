@@ -5975,6 +5975,16 @@ bool BattleUnit::avoidsFire() const
 }
 
 /**
+ * Is this a civilian who runs from fire and never steps into it (fireAiCivilianFleeRange)?
+ * Civilians under somebody's mind control and fire-proof ones don't.
+ * @return True if the unit runs from fire.
+ */
+bool BattleUnit::runsFromFire() const
+{
+	return Mod::FIRE_AI_CIVILIAN_FLEE_RANGE > 0 && _faction == FACTION_NEUTRAL && _originalFaction == FACTION_NEUTRAL && avoidsFire() && !isFireImmune();
+}
+
+/**
  * Disable showing indicators for this unit.
  */
 void BattleUnit::disableIndicators()

@@ -427,6 +427,22 @@ PathfindingStep Pathfinding::getTUCost(Position startPosition, int direction, co
 			}
 		}
 	}
+	// civilians who run from fire never step into it, not even in panic; one already standing in fire takes the
+	// shortest way out through it (at the full penalty the edge of a large fire would be out of reach)
+	if (bam != BAM_MISSILE && unit->runsFromFire())
+	{
+		bool fireHere = false, fireThere = false;
+		for (int i = 0; i < numberOfParts; ++i)
+		{
+			fireHere = fireHere || startTile[i]->getFire() > 0;
+			fireThere = fireThere || destinationTile[i]->getFire() > 0;
+		}
+		if (fireThere && !fireHere)
+		{
+			return {{INVALID_MOVE_COST, 0}};
+		}
+		firePenaltyCost = fireThere ? DEFAULT_MOVE_COST : 0;
+	}
 
 
 	// calculate cost and some final checks

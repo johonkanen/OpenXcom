@@ -454,6 +454,23 @@ void AIModule::think(BattleAction *action)
 		_unit->setCharging(0);
 	}
 
+	// civilians get away from fire before doing anything else (fireAiCivilianFleeRange)
+	_fires.clear();
+	if (_unit->runsFromFire())
+	{
+		for (int i = 0; i < _save->getMapSizeXYZ(); ++i)
+		{
+			if (_save->getTile(i)->getFire() > 0)
+			{
+				_fires.push_back(_save->getTileCoords(i));
+			}
+		}
+		if (!_fires.empty() && runFromFire(action))
+		{
+			return;
+		}
+	}
+
 	// get out of fire before doing anything else (fireAiAvoidStanding); chargers fight from where they are
 	if (Mod::FIRE_AI_AVOID_STANDING && fireReaction() != FIRE_REACTION_CHARGE && leaveFire(action))
 	{
@@ -709,6 +726,19 @@ void AIModule::think(BattleAction *action)
 		}
 		else
 		{
+			action->type = BA_NONE;
+		}
+	}
+
+	// civilians don't stroll towards a fire either: rather stay, and think of another way to go next turn
+	if (!_fires.empty() && _AIMode == AI_PATROL && action->type == BA_WALK)
+	{
+		const Position here = _unit->getPosition(), end = endOfWalk(action->target);
+		const int dist = distanceToFire(end);
+		if (end == here || (dist <= Mod::FIRE_AI_CIVILIAN_FLEE_RANGE && dist < distanceToFire(here)))
+		{
+			freePatrolTarget();
+			_toNode = 0;
 			action->type = BA_NONE;
 		}
 	}
@@ -1262,6 +1292,11 @@ void AIModule::setupEscape()
 			{
 				score -= FIRE_PENALTY;
 			}
+			if (!_fires.empty())
+			{
+				// as bad as being that much closer to the enemy
+				score -= 10 * std::max(0, Mod::FIRE_AI_CIVILIAN_FLEE_RANGE + 1 - distanceToFire(_escapeAction.target));
+			}
 			if (tile->getDangerous())
 			{
 				score -= BASE_SYSTEMATIC_SUCCESS;
@@ -1375,6 +1410,124 @@ int AIModule::fireReaction() const
 bool AIModule::fearsFire() const
 {
 	return _unit->avoidsFire() && !_unit->isFireImmune();
+}
+
+/**
+ * How far is this position from the nearest fire? A level up or down counts as 3 tiles.
+ * @param pos Position to check.
+ * @return Distance in tiles, large if nothing burns.
+ */
+int AIModule::distanceToFire(Position pos) const
+{
+	int best = 1000000;
+	for (const Position &fire : _fires)
+	{
+		const int dz = pos.z - fire.z;
+		best = std::min(best, Position::distance2dSq(pos, fire) + 9 * dz * dz);
+	}
+	return (int)std::sqrt((double)best);
+}
+
+/**
+ * Where would walking to this target leave us when the time units run out?
+ * @param target Where to walk to.
+ * @return The last position reached; our own if there is no way.
+ */
+Position AIModule::endOfWalk(Position target) const
+{
+	Pathfinding *pf = _save->getPathfinding();
+	Position pos = _unit->getPosition();
+	pf->calculate(_unit, target, BAM_NORMAL);
+	if (pf->getStartDirection() != -1)
+	{
+		const std::vector<int> path = pf->getPath(); // last step first
+		int tu = _unit->getTimeUnits(), energy = _unit->getEnergy();
+		for (auto dir = path.rbegin(); dir != path.rend(); ++dir)
+		{
+			const PathfindingStep step = pf->getTUCost(pos, *dir, _unit, 0, BAM_NORMAL);
+			tu -= step.cost.time;
+			energy -= step.cost.energy;
+			if (step.cost.time == Pathfinding::INVALID_MOVE_COST || tu < 0 || energy < 0)
+			{
+				break;
+			}
+			pos = step.pos;
+		}
+	}
+	pf->abortPath();
+	return pos;
+}
+
+/**
+ * Civilians: if there is fire within fireAiCivilianFleeRange tiles, run to the closest place that is out of its
+ * range, or as far from it as we can get, but not into the arms of an alien.
+ * @param action Action to fill in.
+ * @return True if a move away from the fire was set up.
+ */
+bool AIModule::runFromFire(BattleAction *action)
+{
+	const Position here = _unit->getPosition();
+	const int range = Mod::FIRE_AI_CIVILIAN_FLEE_RANGE;
+	if (!_unit->getArmor()->allowsMoving() || distanceToFire(here) > range)
+	{
+		return false;
+	}
+	std::vector<Position> enemies;
+	for (auto *bu : *_unit->getVisibleUnits())
+	{
+		if (!bu->isOut() && bu->getFaction() == FACTION_HOSTILE)
+		{
+			enemies.push_back(bu->getPosition());
+		}
+	}
+	auto score = [&](Position pos)
+	{
+		int s = 10 * std::min(distanceToFire(pos), range + 1);
+		for (const Position &enemy : enemies)
+		{
+			s -= 5 * std::max(0, 10 - Position::distance2d(pos, enemy));
+		}
+		return s;
+	};
+	const bool inFire = isBurningFor(here);
+	Position best = here;
+	int bestScore = inFire ? -1000000 : score(here);
+	for (int index : _reachable) // the cheapest to reach come first
+	{
+		const Position pos = _save->getTileCoords(index);
+		const Tile *tile = _save->getTile(pos);
+		if (tile == 0 || pos == here || tile->getDangerous() || isBurningFor(pos))
+		{
+			continue;
+		}
+		const int s = score(pos);
+		if (s > bestScore)
+		{
+			bestScore = s;
+			best = pos;
+		}
+	}
+	if (best == here)
+	{
+		if (_traceAI)
+		{
+			Log(LOG_INFO) << "Fire nearby, but no better place to go.";
+		}
+		return false;
+	}
+	if (_traceAI)
+	{
+		Log(LOG_INFO) << "Fire nearby, running from it to " << best;
+	}
+	action->type = BA_WALK;
+	action->target = best;
+	action->finalAction = enemies.empty(); // stay there, unless there is an alien to hide from as well
+	_escapeTUs = 0;
+	_ambushTUs = 0;
+	freePatrolTarget(); // forget about where we were going
+	_toNode = 0;
+	_fromNode = 0;
+	return true;
 }
 
 /**
