@@ -1522,17 +1522,26 @@ void runDeckTests(SavedBattleGame *save)
 		save->setUnitsFalling(false);
 		if (runner.lookSpots.empty()) runner.lookSpots.push_back(save->getTile(deck[0])->getPosition());
 
-		// the worst a squad can do: a blaster bomb between the crates and pillars of the hold must not bring the whole deck down
+		// the worst a squad can do: blaster bombs between crates and pillars, and inside the cabins, must not bring a whole floor down
 		const RuleItem *blaster = mod->getItem("STR_BLASTER_BOMB", true);
-		const Position p = save->getTile(deck[deck.size() * 2 / 5])->getPosition();
-		const int before = open(), scorchedThen = scorched();
-		te->explode(BattleActionAttack{ }, (p - Position(0, 0, 1)).toVoxel() + Position(8, 8, 2), blaster->getPower(), blaster->getDamageType(), blaster->getExplosionRadius(BattleActionAttack{ }));
-		const int made = open() - before, more = te->collapseUnsupported();
-		report(part + "blaster", made > 0 && made < 150 && more == 0 && scorched() == scorchedThen, "blaster bomb in the hold at " + str(p) + " (power " + std::to_string(blaster->getPower()) + "): "
-			+ std::to_string(made) + " of " + std::to_string(deck.size() - before) + " deck tiles open, scorched earth in the hold " + std::to_string(scorched() - scorchedThen));
-		save->getFallingUnits()->clear();
-		save->setUnitsFalling(false);
-		runner.lookSpots.push_back(p);
+		const bool partTwo = part == "deck2_";
+		for (const Position &want : partTwo ? std::vector<Position>{ Position(19, 29, 2) } : std::vector<Position>{ Position(16, 35, 1), Position(6, 33, 2) })
+		{
+			Position p(-1, -1, -1);
+			for (int i : deck)
+			{
+				const Position q = save->getTile(i)->getPosition();
+				if (q.z == want.z && save->getTile(i)->getMapData(O_FLOOR) && (p.x < 0 || Position::distance2dSq(q, want) < Position::distance2dSq(p, want))) p = q;
+			}
+			const int before = open(), scorchedThen = scorched();
+			te->explode(BattleActionAttack{ }, (p - Position(0, 0, 1)).toVoxel() + Position(8, 8, 2), blaster->getPower(), blaster->getDamageType(), blaster->getExplosionRadius(BattleActionAttack{ }));
+			const int made = open() - before, more = te->collapseUnsupported();
+			report(part + "blaster", p.x >= 0 && made > 0 && made < 150 && more == 0 && scorched() == scorchedThen, "blaster bomb under " + str(p) + " (power " + std::to_string(blaster->getPower()) + "): "
+				+ std::to_string(made) + " of " + std::to_string(deck.size() - before) + " floor tiles open, scorched earth in the hold " + std::to_string(scorched() - scorchedThen));
+			save->getFallingUnits()->clear();
+			save->setUnitsFalling(false);
+			runner.lookSpots.push_back(p);
+		}
 	}
 	te->calculateLighting(LL_AMBIENT, TileEngine::invalid, 0, true);
 }
