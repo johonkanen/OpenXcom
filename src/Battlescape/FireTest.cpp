@@ -3963,7 +3963,8 @@ void marsEndBattle(BattlescapeState *bs)
 	{
 		bool armed;
 		auto n = alienCounts(save, armed);
-		report("mars_cydonia_aliens_" + type, armed && (type == "STR_MARS_CYDONIA_LANDING" ? n["STR_CALCIUM_MAN_SOLDIER"] >= 3 : n["STR_ETHEREAL_GRAND_MASTER"] == 1), countsText(n));
+		report("mars_cydonia_aliens_" + type, armed && (type == "STR_MARS_CYDONIA_LANDING" ? n["STR_CALCIUM_MAN_SOLDIER"] >= 3 : n["STR_ETHEREAL_GRAND_MASTER"] == 1 && n["STR_ETHEREAL_LEGATE"] >= 2 && !n.count("STR_ETHEREAL_COMMANDER")
+			&& n["STR_ETHEREAL_LEADER"] >= 1 && n["STR_ETHEREAL_SOLDIER"] >= 2), countsText(n));
 	}
 	if (type.rfind("STR_MARS_RUINS_", 0) == 0)
 	{
@@ -4235,7 +4236,7 @@ void think(BattlescapeState *bs)
 				int i = 0;
 				bool whole = true;
 				std::string blank;
-				for (const char *type : { "STR_PHARAOH_RULER", "STR_CALCIUM_MAN_SOLDIER", "STR_ETHEREAL_GRAND_MASTER", "STR_GRASPER_TERRORIST", "STR_MARS_CRAWLER_TERRORIST" })
+				for (const char *type : { "STR_PHARAOH_RULER", "STR_CALCIUM_MAN_SOLDIER", "STR_ETHEREAL_GRAND_MASTER", "STR_GRASPER_TERRORIST", "STR_ETHEREAL_LEGATE", "STR_MARS_CRAWLER_TERRORIST" })
 				{
 					BattleUnit *u = spawn(save, type, FACTION_HOSTILE, c + Position(1 + 2 * i, 1, 0));
 					u->setDirection(3);
@@ -4255,12 +4256,12 @@ void think(BattlescapeState *bs)
 					++i;
 				}
 				i = 0;
-				for (const char *type : { "STR_PHARAOH_CORPSE", "STR_CALCIUM_MAN_CORPSE", "STR_GRAND_MASTER_CORPSE", "STR_GRASPER_CORPSE" })
+				for (const char *type : { "STR_PHARAOH_CORPSE", "STR_CALCIUM_MAN_CORPSE", "STR_GRAND_MASTER_CORPSE", "STR_GRASPER_CORPSE", "STR_LEGATE_CORPSE" })
 					save->createItemForTile(type, save->getTile(c + Position(1 + 2 * i++, 3, 0)));
 				const Position at[] = { Position(0, 0, 0), Position(1, 0, 0), Position(0, 1, 0), Position(1, 1, 0) };
-				for (int k = 0; k < 4; ++k) save->createItemForTile("MARS_CRAWLER_CORPSE_" + std::to_string(k + 1), save->getTile(c + Position(9, 4, 0) + at[k]));
+				for (int k = 0; k < 4; ++k) save->createItemForTile("MARS_CRAWLER_CORPSE_" + std::to_string(k + 1), save->getTile(c + Position(11, 4, 0) + at[k]));
 				report("guardians_more_frames", whole, "death frames missing:" + (blank.empty() ? " none" : blank));
-				runner.lookSpots = { c + Position(4, 3, 0), c + Position(9, 3, 0) };
+				runner.lookSpots = { c + Position(4, 3, 0), c + Position(4, 3, 0), c + Position(10, 3, 0) };
 				save->setGlobalShade(1);
 				save->getTileEngine()->calculateLighting(LL_AMBIENT, TileEngine::invalid, 0, true);
 			}
@@ -4286,7 +4287,7 @@ void think(BattlescapeState *bs)
 				report("guardians_zombie", hatched && hatched->getType() == "STR_TENTACULAT_TERRORIST", "a Tentaculat's victim turns into " + (zombie ? zombie->getType() : std::string("nothing"))
 					+ ", which hatches " + (hatched ? hatched->getType() : std::string("nothing")));
 				if (hatched) hatched->setVisible(true);
-				runner.lookSpots = { c + Position(4, 3, 0), c + Position(10, 3, 0) };
+				runner.lookSpots = { c + Position(4, 3, 0), c + Position(4, 3, 0), c + Position(10, 3, 0) };
 				save->setGlobalShade(1);
 				save->getTileEngine()->calculateLighting(LL_AMBIENT, TileEngine::invalid, 0, true);
 			}
