@@ -970,7 +970,7 @@ void BattlescapeGenerator::run()
 
 /**
  * Puts the deployment's placedItems on the map: on random nodes away from X-COM's units, where a soldier can walk to
- * (only if there is no such place, anywhere).
+ * (only if there is no such place, anywhere). With placedItemsNear, within 8 tiles of that unit if there is such a place.
  */
 void BattlescapeGenerator::placeItems(const AlienDeployment *deployment)
 {
@@ -993,23 +993,36 @@ void BattlescapeGenerator::placeItems(const AlienDeployment *deployment)
 		pathfinding->abortPath();
 		return found;
 	};
+	const BattleUnit *guard = nullptr;
+	for (const auto *unit : *_save->getUnits())
+	{
+		if (!deployment->getPlacedItemsNear().empty() && unit->getType() == deployment->getPlacedItemsNear() && unit->getTile() && !unit->isOut())
+		{
+			guard = unit;
+			break;
+		}
+	}
 	for (const auto &pair : deployment->getPlacedItems())
 	{
 		const RuleItem *rule = _game->getMod()->getItem(pair.first, true);
 		for (int n = 0; n < pair.second; ++n)
 		{
 			Tile *place = nullptr, *anywhere = nullptr;
-			for (int away = 18; away >= 0 && !place; away -= 6)
+			// first close to the unit that guards them, if it is far enough from the soldiers itself, then anywhere
+			for (int away = guard ? 24 : 18; away >= 0 && !place; away -= 6)
 			{
+				const bool guarded = away == 24;
+				const int fromSoldiers = guarded ? 18 : away;
 				std::vector<Tile*> tiles;
 				for (auto *node : *_save->getNodes())
 				{
 					Tile *tile = node->isDummy() ? nullptr : _save->getTile(node->getPosition());
 					if (!tile || !tile->getMapData(O_FLOOR) || tile->getMapData(O_OBJECT) || tile->getUnit() || tile->getFloorSpecialTileType() == START_POINT) continue;
+					if (guarded && (tile->getPosition().z != guard->getPosition().z || Position::distance2d(guard->getPosition(), tile->getPosition()) > 8)) continue;
 					bool far = true;
 					for (auto *unit : *_save->getUnits())
 					{
-						far &= unit->getOriginalFaction() != FACTION_PLAYER || Position::distance2d(unit->getPosition(), tile->getPosition()) >= away;
+						far &= unit->getOriginalFaction() != FACTION_PLAYER || Position::distance2d(unit->getPosition(), tile->getPosition()) >= fromSoldiers;
 					}
 					if (far) tiles.push_back(tile);
 				}
