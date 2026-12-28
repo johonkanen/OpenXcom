@@ -852,6 +852,7 @@ bool read(ryml::ConstNodeRef const& n, DeploymentData* val)
 	reader.tryRead("dQty", val->dQty);
 	reader.readNode("extraQty", val->extraQty, 0);
 	reader.tryRead("percentageOutsideUfo", val->percentageOutsideUfo);
+	reader.tryRead("anyNode", val->anyNode);
 	reader.tryRead("itemSets", val->itemSets);
 	reader.tryRead("extraRandomItems", val->extraRandomItems);
 	return true;
