@@ -126,7 +126,8 @@ EOF
     fi
     # Mars_Ruins (if imported): ruin sites and the pyramid spawn on their research, give their bounty, stop at the key
     if [ "$mars" = true ]; then
-      run -fireMars 1 -fireTest "$U/mars.jsonl"
+      # overhaul: the keystone is carried out past living guards; stock: pyramid and vault are cleared
+      run -fireMars 1 -fireMarsVault "$([ "$mode" = stock ] && echo win || echo carry)" -fireTest "$U/mars.jsonl"
       outs+=("$U/mars.jsonl")
     fi
   fi

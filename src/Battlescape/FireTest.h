@@ -18,10 +18,12 @@
  * along with OpenXcom.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <string>
 namespace OpenXcom
 {
 
 class Game;
+class State;
 class BattlescapeState;
 class Craft;
 class GeoscapeState;
@@ -41,10 +43,12 @@ namespace FireTest
 	void startBattle(Game *game);
 	/// Is a test battle under way?
 	bool running();
-/// Tells the runner that a debriefing was closed.
-/// A unit arrived on the next tile of its walk.
-void stepped(SavedBattleGame *save, BattleUnit *unit);
-void debriefed(Game *game);
+	/// A unit arrived on the next tile of its walk.
+	void stepped(SavedBattleGame *save, BattleUnit *unit);
+	/// A debriefing is on the screen, under this title.
+	void debriefingShown(Game *game, State *state, const std::string &title);
+	/// Tells the runner that a debriefing was closed.
+	void debriefed(Game *game);
 	/// Drive the tests; called once per battlescape frame.
 	void think(BattlescapeState *bs);
 	/// -fireAssault: check the craft after the debriefing; called once per geoscape frame.

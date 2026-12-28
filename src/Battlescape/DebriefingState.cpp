@@ -869,6 +869,7 @@ void DebriefingState::think()
 	State::think();
 	if (FireTest::running() && !_testOkClicked)
 	{
+		FireTest::debriefingShown(_game, this, _txtTitle->getText());
 		_testOkClicked = true;
 		Log(LOG_INFO) << "[FIRETEST] debriefing OK";
 		Game *game = _game;

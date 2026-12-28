@@ -70,6 +70,7 @@
 #include "../Savegame/MissionSite.h"
 #include "../Mod/AlienDeployment.h"
 #include "../Mod/RuleAlienMission.h"
+#include "../Savegame/Node.h"
 #include "../Savegame/Tile.h"
 #include "../Savegame/BattleUnit.h"
 #include "BattlescapeGenerator.h"
@@ -90,6 +91,9 @@
 #include "../Geoscape/Globe.h"
 #include "../Mod/RuleExodus.h"
 #include "../Mod/RuleEvent.h"
+#include "../Interface/Text.h"
+#include "../Geoscape/GeoscapeEventState.h"
+#include "BriefingState.h"
 #include "../Mod/RuleResearch.h"
 #include "../Mod/RuleGlobe.h"
 #include "../Mod/RuleRegion.h"
@@ -157,6 +161,9 @@ struct Runner
 	bool mars = false;         // -fireMars 1: Mars_Ruins campaign chain (site spawning, research gates, bounties, the 2-stage pyramid)
 	std::string marsStep;      // which Mars battle is running: ruins, pyramid
 	bool marsVaultSeen = false;
+	std::string marsTitle;     // the last debriefing's title
+	bool marsShots = false;    // -fireMarsShots 1: pictures of the briefings, the interrogation message and the debriefings
+	bool marsWinVault = false; // -fireMarsVault win: clear the pyramid and its vault instead of sneaking the keystone out
 	bool marsRetreat = false;  // leave the next Mars battle by retreat, a soldier carrying the tablet
 	int marsTablets = 0;       // glyph tablets on the map of that battle
 	GeoscapeState *marsGeo = nullptr; // the geoscape under the Mars battles
@@ -2471,6 +2478,55 @@ bool running()
 
 void finishAssault(Game *game);
 
+/// Draws a window that is not (yet) in the game loop and takes a picture of it.
+void stateShot(Game *game, State *state, const std::string &name)
+{
+	state->init();
+	game->getScreen()->clear();
+	state->blit();
+	game->getScreen()->flip();
+	std::string file = outDir() + name + ".png";
+	game->getScreen()->screenshot(file);
+	runner.out << "{\"screenshot\":\"" << jsonEscape(file) << "\"}" << std::endl;
+}
+
+void debriefingShown(Game *game, State *state, const std::string &title)
+{
+	runner.marsTitle = title;
+	if (runner.mars && runner.marsShots) stateShot(game, state, "debriefing_" + runner.marsStep);
+}
+
+/// The Mars texts must fit their windows: briefings end above the OK button, the event text has a box of its own.
+void marsTextsFit(Game *game)
+{
+	std::ostringstream d;
+	bool ok = true;
+	auto height = [&](int width, const std::string &text)
+	{
+		Text t(width, 200, 0, 0);
+		t.initText(game->getMod()->getFont("FONT_BIG"), game->getMod()->getFont("FONT_SMALL"), game->getLanguage());
+		t.setWordWrap(true);
+		t.setText(text);
+		return t.getTextHeight();
+	};
+	for (const char *type : { "STR_MARS_RUINS_MU", "STR_MARS_PYRAMID_P1", "STR_MARS_PYRAMID_P2" })
+	{
+		const BriefingData data = game->getMod()->getDeployment(type, true)->getBriefingData();
+		const int h = height(274, game->getLanguage()->getString(data.desc)), room = 164 - (72 + data.textOffset);
+		ok &= h <= room;
+		d << type << " " << h << " of " << room << ", ";
+	}
+	const int h = height(236, game->getLanguage()->getString("STR_RUINS_REVEALED_EVENT_DESCRIPTION"));
+	ok &= h <= 96;
+	d << "interrogation message " << h << " of 96 pixels high";
+	report("mars_texts_fit", ok, d.str());
+	if (runner.marsShots)
+	{
+		GeoscapeEventState event(*game->getMod()->getEvent("STR_RUINS_REVEALED_EVENT", true));
+		stateShot(game, &event, "interrogated");
+	}
+}
+
 void stepped(SavedBattleGame *save, BattleUnit *unit)
 {
 	if (!runner.civilians || !runner.civIds.count(unit->getId()) || unit->getFaction() != FACTION_NEUTRAL) return;
@@ -2680,6 +2736,8 @@ bool requested()
 		}
 		if (args[i] == "-fireCivilians") runner.civilians = args[i + 1] != "0";
 		if (args[i] == "-fireFleeRange") runner.fleeRange = atoi(args[i + 1].c_str());
+		if (args[i] == "-fireMarsShots") runner.marsShots = args[i + 1] != "0";
+		if (args[i] == "-fireMarsVault") runner.marsWinVault = args[i + 1] == "win";
 		if (args[i] == "-fireTurns")
 		{
 			runner.turns = std::stoi(args[i + 1]);
@@ -3584,8 +3642,9 @@ void marsGeoThink(Game *game)
 	MissionSite *pyramid = save->getExodusPyramid();
 	if (runner.marsStep == "ruins_retreat")
 	{
-		report("mars_retreat_with_tablet", runner.marsTablets == 1 && tablets == 1 && martianSites(save).empty() && save->isExodusRuinEntered(),
-			"tablets on the map " + std::to_string(runner.marsTablets) + ", in the stores after a retreat with a soldier carrying it " + std::to_string(tablets));
+		marsTextsFit(game);
+		report("mars_retreat_with_tablet", runner.marsTitle == (std::string)game->getLanguage()->getString("STR_GLYPH_TABLET_RECOVERED") && runner.marsTablets == 1 && tablets == 1 && martianSites(save).empty() && save->isExodusRuinEntered(),
+			runner.marsTitle + ": tablets on the map " + std::to_string(runner.marsTablets) + ", in the stores after a retreat with a soldier carrying it " + std::to_string(tablets));
 		clearOwned(game, "STR_MARTIAN_GLYPH_TABLET");
 		MissionSite *ruins = marsOccupy(game, 51);
 		if (!ruins)
@@ -3624,12 +3683,25 @@ void marsGeoThink(Game *game)
 			finishAssault(game);
 			return;
 		}
+		marsBattle(game, pyramid, "vault_retreat");
+		return;
+	}
+	if (runner.marsStep == "vault_retreat")
+	{
+		report("mars_vault_retreat", pyramid && pyramid->getDetected() && !pyramid->isInBattlescape() && runner.marsVaultSeen && stores(game, "STR_MARTIAN_KEYSTONE") == 0,
+			std::string("left the vault without the keystone: the pyramid is ") + (pyramid && pyramid->getDetected() ? "still there" : "gone") + ", keystones " + std::to_string(stores(game, "STR_MARTIAN_KEYSTONE")));
+		if (!pyramid)
+		{
+			finishAssault(game);
+			return;
+		}
+		runner.marsVaultSeen = false;
 		marsBattle(game, pyramid, "pyramid");
 		return;
 	}
 	// back from the pyramid
 	const int keystones = stores(game, "STR_MARTIAN_KEYSTONE");
-	report("mars_pyramid_bounty", keystones == 1 && runner.marsVaultSeen && !pyramid, "keystones in the stores after the pyramid: " + std::to_string(keystones)
+	report("mars_pyramid_bounty", runner.marsTitle == (std::string)game->getLanguage()->getString("STR_KEYSTONE_RECOVERED") && keystones == 1 && runner.marsVaultSeen && !pyramid, runner.marsTitle + (runner.marsWinVault ? ": vault cleared" : ": keystone carried out past living guards") + ", keystones in the stores: " + std::to_string(keystones)
 		+ (runner.marsVaultSeen ? ", via the vault" : ", vault stage never reached") + "; the pyramid is " + (pyramid ? "still there" : "gone"));
 	research(game, "STR_MARTIAN_KEYSTONE");
 	// the aliens dig in on Mars: an alien base mission over a Mars region, 40% a month
@@ -3723,6 +3795,39 @@ std::string countsText(const std::map<std::string, int> &n)
 }
 
 /// The pyramid holds the old colony's guardians only, each with its weapon and its sprites.
+/// placedItems: can a soldier walk from where they start to every place where the item may lie?
+void placedItemsReachable(SavedBattleGame *save, const std::string &type)
+{
+	const AlienDeployment *deployment = save->getMod()->getDeployment(type);
+	if (!deployment || deployment->getPlacedItems().empty()) return;
+	BattleUnit *walker = nullptr;
+	for (auto *u : *save->getUnits()) if (!walker && u->getOriginalFaction() == FACTION_PLAYER && !u->isOut() && u->getArmor()->getSize() == 1) walker = u;
+	int places = 0, unreachable = 0;
+	std::string where, item = "none";
+	auto reachable = [&](Position p)
+	{
+		save->getPathfinding()->calculate(walker, p, BAM_NORMAL, nullptr, 10000);
+		const bool yes = save->getPathfinding()->getStartDirection() != -1 || p == walker->getPosition();
+		save->getPathfinding()->abortPath();
+		return yes;
+	};
+	for (auto *node : *save->getNodes())
+	{
+		Tile *t = node->isDummy() ? nullptr : save->getTile(node->getPosition());
+		if (!walker || !t || !t->getMapData(O_FLOOR) || t->getMapData(O_OBJECT) || t->getUnit() || Position::distance2d(walker->getPosition(), t->getPosition()) < 18) continue;
+		++places;
+		if (!reachable(t->getPosition())) { ++unreachable; if (unreachable <= 12) where += " " + str(t->getPosition()); }
+	}
+	bool itemOk = false;
+	for (auto *i : *save->getItems())
+		if (walker && deployment->getPlacedItems().count(i->getRules()->getType()) && i->getTile())
+		{
+			itemOk = reachable(i->getTile()->getPosition());
+			item = str(i->getTile()->getPosition()) + (itemOk ? " reachable" : " NOT reachable");
+		}
+	report("mars_item_reachable_" + runner.marsStep, itemOk && places > 0, type + ": item at " + item + "; " + std::to_string(places) + " possible places, " + std::to_string(unreachable) + " out of reach on foot" + where);
+}
+
 void marsGuardians(SavedBattleGame *save, bool vault)
 {
 	bool armed;
@@ -3749,7 +3854,17 @@ void marsEndBattle(BattlescapeState *bs)
 	SavedBattleGame *save = bs->getGame()->getSavedGame()->getSavedBattle();
 	const std::string type = save->getMissionType();
 	int soldiers = 0, aliens = 0;
-	if (!runner.marsRetreat && type.rfind("STR_MARS_PYRAMID_P", 0) == 0) marsGuardians(save, type == "STR_MARS_PYRAMID_P2");
+	if (!runner.marsRetreat && runner.marsStep != "vault_retreat" && type.rfind("STR_MARS_PYRAMID_P", 0) == 0) marsGuardians(save, type == "STR_MARS_PYRAMID_P2");
+	if (runner.marsShots)
+	{
+		{
+			BriefingState briefing(nullptr, nullptr, true);
+			stateShot(bs->getGame(), &briefing, "briefing_" + type);
+		}
+		Options::baseXResolution = Options::baseXBattlescape;
+		Options::baseYResolution = Options::baseYBattlescape;
+		bs->getGame()->getScreen()->resetDisplay(false);
+	}
 	runner.marsTablets = 0;
 	BattleItem *tablet = nullptr;
 	for (auto *item : *save->getItems())
@@ -3776,10 +3891,29 @@ void marsEndBattle(BattlescapeState *bs)
 		bs->finishBattle(true, type == "STR_MARS_PYRAMID_P1" ? 0 : inExit); // two stages: only the way down counts as the exit (AbortMissionState)
 		return;
 	}
+	// the pyramid without clearing it: down through the exit of the surface, out of the vault through the room they came in by
+	const bool sneak = type.rfind("STR_MARS_PYRAMID_P", 0) == 0 && (runner.marsStep == "vault_retreat" || !runner.marsWinVault);
+	placedItemsReachable(save, type);
 	for (auto *u : *save->getUnits())
 	{
-		if (u->getOriginalFaction() == FACTION_HOSTILE && !u->isOut()) { ++aliens; u->instaKill(); }
+		if (u->getOriginalFaction() == FACTION_HOSTILE && !u->isOut()) { ++aliens; if (!sneak) u->instaKill(); }
 		if (u->getOriginalFaction() == FACTION_PLAYER && !u->isOut()) ++soldiers;
+	}
+	if (sneak && type == "STR_MARS_PYRAMID_P1")
+	{
+		std::vector<Tile*> way;
+		for (int i = 0; i < save->getMapSizeXYZ(); ++i)
+		{
+			Tile *t = save->getTile(i);
+			if (t->getFloorSpecialTileType() == END_POINT && !t->getUnit() && !t->getMapData(O_OBJECT)) way.push_back(t);
+		}
+		int down = 0;
+		for (auto *u : *save->getUnits())
+			if (u->getOriginalFaction() == FACTION_PLAYER && !u->isOut() && u->getArmor()->getSize() == 1 && down < (int)way.size()) save->setUnitPosition(u, way[down++]->getPosition());
+		report("mars_way_down_" + runner.marsStep, down > 0 && down == soldiers && aliens > 0, std::to_string(way.size()) + " exit tiles, " + std::to_string(down) + " of " + std::to_string(soldiers) + " soldiers go down, " + std::to_string(aliens) + " guards still alive above");
+		save->setAborted(true);
+		bs->finishBattle(true, down);
+		return;
 	}
 	if (type == "STR_MARS_THE_FINAL_ASSAULT")
 	{
@@ -3804,6 +3938,27 @@ void marsEndBattle(BattlescapeState *bs)
 	{
 		report("mars_battle_" + runner.marsStep, soldiers > 0 && aliens > 0, type + ": " + std::to_string(soldiers) + " soldiers, " + std::to_string(aliens)
 			+ " aliens, map " + std::to_string(save->getMapSizeX()) + "x" + std::to_string(save->getMapSizeY()) + "x" + std::to_string(save->getMapSizeZ()));
+	}
+	if (sneak)
+	{
+		int inExit = 0;
+		BattleItem *key = nullptr;
+		for (auto *item : *save->getItems()) if (item->getRules()->getType() == "STR_MARTIAN_KEYSTONE") key = item;
+		const bool lies = key && key->getTile();
+		for (auto *u : *save->getUnits())
+		{
+			if (u->getOriginalFaction() != FACTION_PLAYER || u->isOut() || !u->isInExitArea(END_POINT)) continue;
+			++inExit;
+			if (!lies || runner.marsStep == "vault_retreat" || !key->getTile()) continue;
+			key->getTile()->removeItem(key);
+			key->setTile(nullptr);
+			key->moveToOwner(u);
+		}
+		report("mars_vault_way_out_" + runner.marsStep, inExit == soldiers && lies, std::to_string(inExit) + " of " + std::to_string(soldiers) + " soldiers arrive in the way out, the keystone " + (lies ? "lies in the vault" : "is missing"));
+		runner.phase = Phase::MarsGeo;
+		save->setAborted(true);
+		bs->finishBattle(true, inExit);
+		return;
 	}
 	Log(LOG_INFO) << "[FIRETEST] Mars: winning " << type;
 	runner.phase = type == "STR_MARS_PYRAMID_P1" || type == "STR_MARS_CYDONIA_LANDING" ? Phase::MarsBattle : Phase::MarsGeo;
