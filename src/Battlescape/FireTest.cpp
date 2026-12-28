@@ -2528,7 +2528,7 @@ void marsTextsFit(Game *game)
 	auto shown = std::make_shared<ArticleCommonState>();
 	std::string tooLong;
 	int articles = 0;
-	for (const char *n : { "AQUATOID", "TASOTH", "TRISCENE", "BIODRONE", "TENTACULAT", "PHARAOH", "SCORPOID", "SENTINEL", "MARS_CRAWLER", "GRASPER", "CALCIUM_MAN", "GRAND_MASTER" })
+	for (const char *n : { "AQUATOID", "TASOTH", "TRISCENE", "BIODRONE", "TENTACULAT", "REGENT", "SCORPOID", "SENTINEL", "MARS_CRAWLER", "GRASPER", "CALCIUM_MAN", "GRAND_MASTER" })
 	{
 		for (const char *part : { "", "_AUTOPSY" })
 		{
@@ -3870,16 +3870,16 @@ void marsGuardians(SavedBattleGame *save, bool vault)
 		sprites &= set && set->getFrame(0);
 	}
 	const bool ok = vault
-		? n["STR_PHARAOH_RULER"] == 1 && n["STR_SENTINEL_TERRORIST"] == 2 && n["STR_BIODRONE_TERRORIST"] >= 1 && n["STR_TENTACULAT_TERRORIST"] >= 1 && n["STR_AQUATOID_SEER"] == 2 && n["STR_AQUATOID_SOLDIER"] >= 5
+		? n["STR_REGENT_RULER"] == 1 && n["STR_SENTINEL_TERRORIST"] == 2 && n["STR_BIODRONE_TERRORIST"] >= 1 && n["STR_TENTACULAT_TERRORIST"] >= 1 && n["STR_AQUATOID_SEER"] == 2 && n["STR_AQUATOID_SOLDIER"] >= 5
 		: n["STR_TRISCENE_TERRORIST"] == 1 && n["STR_SCORPOID_GUARD"] >= 3 && n["STR_TASOTH_HIGH_GUARD"] == 2 && n["STR_TASOTH_SOLDIER"] >= 5 && n["STR_GRASPER_TERRORIST"] >= 6;
 	if (vault)
 	{
 		Position ruler(-1, -1, -1), key(-1, -1, -1);
 		int fromSoldiers = 1000;
-		for (auto *u : *save->getUnits()) if (u->getType() == "STR_PHARAOH_RULER") ruler = u->getPosition();
+		for (auto *u : *save->getUnits()) if (u->getType() == "STR_REGENT_RULER") ruler = u->getPosition();
 		for (auto *i : *save->getItems()) if (i->getRules()->getType() == "STR_MARTIAN_KEYSTONE" && i->getTile()) key = i->getTile()->getPosition();
 		for (auto *u : *save->getUnits()) if (u->getOriginalFaction() == FACTION_PLAYER && !u->isOut()) fromSoldiers = std::min(fromSoldiers, Position::distance2d(u->getPosition(), key));
-		report("mars_keystone_near_pharaoh", key.x >= 0 && ruler.x >= 0 && Position::distance2d(ruler, key) <= 8, "ruler at " + str(ruler) + ", keystone at " + str(key) + ", "
+		report("mars_keystone_near_ruler", key.x >= 0 && ruler.x >= 0 && Position::distance2d(ruler, key) <= 8, "ruler at " + str(ruler) + ", keystone at " + str(key) + ", "
 			+ std::to_string(fromSoldiers) + " tiles from the nearest soldier");
 	}
 	report(vault ? "mars_vault_guardians" : "mars_pyramid_guardians", ok && armed && sprites && n.size() == (vault ? 6u : 5u), countsText(n) + " (" + std::to_string(total)
@@ -4236,7 +4236,7 @@ void think(BattlescapeState *bs)
 				int i = 0;
 				bool whole = true;
 				std::string blank;
-				for (const char *type : { "STR_PHARAOH_RULER", "STR_CALCIUM_MAN_SOLDIER", "STR_ETHEREAL_GRAND_MASTER", "STR_GRASPER_TERRORIST", "STR_ETHEREAL_LEGATE", "STR_MARS_CRAWLER_TERRORIST" })
+				for (const char *type : { "STR_REGENT_RULER", "STR_CALCIUM_MAN_SOLDIER", "STR_ETHEREAL_GRAND_MASTER", "STR_GRASPER_TERRORIST", "STR_ETHEREAL_LEGATE", "STR_MARS_CRAWLER_TERRORIST" })
 				{
 					BattleUnit *u = spawn(save, type, FACTION_HOSTILE, c + Position(1 + 2 * i, 1, 0));
 					u->setDirection(3);
@@ -4256,7 +4256,7 @@ void think(BattlescapeState *bs)
 					++i;
 				}
 				i = 0;
-				for (const char *type : { "STR_PHARAOH_CORPSE", "STR_CALCIUM_MAN_CORPSE", "STR_GRAND_MASTER_CORPSE", "STR_GRASPER_CORPSE", "STR_LEGATE_CORPSE" })
+				for (const char *type : { "STR_REGENT_CORPSE", "STR_CALCIUM_MAN_CORPSE", "STR_GRAND_MASTER_CORPSE", "STR_GRASPER_CORPSE", "STR_LEGATE_CORPSE" })
 					save->createItemForTile(type, save->getTile(c + Position(1 + 2 * i++, 3, 0)));
 				const Position at[] = { Position(0, 0, 0), Position(1, 0, 0), Position(0, 1, 0), Position(1, 1, 0) };
 				for (int k = 0; k < 4; ++k) save->createItemForTile("MARS_CRAWLER_CORPSE_" + std::to_string(k + 1), save->getTile(c + Position(11, 4, 0) + at[k]));
