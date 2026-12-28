@@ -746,6 +746,8 @@ void BattlescapeGenerator::nextStage()
 		throw Exception("Map generator encountered an error: no alien units could be placed on the map.");
 	}
 
+	placeItems(ruleDeploy);
+
 	// Normal case: deploy civilians after aliens
 	if (civilianSpawnNodeRank == 0)
 	{
@@ -967,18 +969,39 @@ void BattlescapeGenerator::run()
 }
 
 /**
- * Puts the deployment's placedItems on the map: on random nodes (so they can be reached), away from X-COM's units.
+ * Puts the deployment's placedItems on the map: on random nodes away from X-COM's units, where a soldier can walk to
+ * (only if there is no such place, anywhere).
  */
 void BattlescapeGenerator::placeItems(const AlienDeployment *deployment)
 {
+	if (deployment->getPlacedItems().empty()) return;
+	BattleUnit *walker = nullptr;
+	for (auto *unit : *_save->getUnits())
+	{
+		if (unit->getOriginalFaction() == FACTION_PLAYER && unit->getTile() && !unit->isOut() && unit->getArmor()->getSize() == 1)
+		{
+			walker = unit;
+			break;
+		}
+	}
+	Pathfinding *pathfinding = _save->getPathfinding();
+	auto inReach = [&](const Tile *tile)
+	{
+		if (!walker || !pathfinding) return true;
+		pathfinding->calculate(walker, tile->getPosition(), BAM_NORMAL, nullptr, 10000);
+		const bool found = pathfinding->getStartDirection() != -1;
+		pathfinding->abortPath();
+		return found;
+	};
 	for (const auto &pair : deployment->getPlacedItems())
 	{
 		const RuleItem *rule = _game->getMod()->getItem(pair.first, true);
 		for (int n = 0; n < pair.second; ++n)
 		{
-			std::vector<Tile*> tiles;
-			for (int away = 18; away >= 0 && tiles.empty(); away -= 6)
+			Tile *place = nullptr, *anywhere = nullptr;
+			for (int away = 18; away >= 0 && !place; away -= 6)
 			{
+				std::vector<Tile*> tiles;
 				for (auto *node : *_save->getNodes())
 				{
 					Tile *tile = node->isDummy() ? nullptr : _save->getTile(node->getPosition());
@@ -990,13 +1013,21 @@ void BattlescapeGenerator::placeItems(const AlienDeployment *deployment)
 					}
 					if (far) tiles.push_back(tile);
 				}
+				while (!tiles.empty() && !place)
+				{
+					const size_t pick = RNG::generate(0, tiles.size() - 1);
+					if (!anywhere) anywhere = tiles[pick];
+					if (inReach(tiles[pick])) place = tiles[pick];
+					tiles.erase(tiles.begin() + pick);
+				}
 			}
-			if (tiles.empty())
+			if (!place) place = anywhere;
+			if (!place)
 			{
 				Log(LOG_WARNING) << "No place on the map for " << pair.first;
 				break;
 			}
-			_save->createItemForTile(rule, tiles[RNG::generate(0, tiles.size() - 1)]);
+			_save->createItemForTile(rule, place);
 		}
 	}
 }

@@ -91,6 +91,10 @@ AbortMissionState::AbortMissionState(SavedBattleGame *battleGame, BattlescapeSta
 			}
 		}
 	}
+	if (deployment != 0 && !craft && !deployment->getPlacedItems().empty())
+	{
+		exit = true; // placedItems: a last stage without a craft can be left with the item through its exit area
+	}
 	if (exit)
 	{
 		exit = false;
