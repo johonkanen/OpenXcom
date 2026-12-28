@@ -160,6 +160,8 @@ public:
 	bool psiAction();
 	/// Performs a melee attack action.
 	void meleeAttack();
+	/// A rooted unit strikes an enemy next to it, if there is one.
+	void rootedAction(BattleAction *action);
 
 	/// How much given unit is worth as target of attack.
 	AIAttackWeight getTargetAttackWeight(BattleUnit* target) const;

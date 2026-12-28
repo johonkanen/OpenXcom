@@ -5962,6 +5962,14 @@ bool BattleUnit::isIgnoredByAI() const
 }
 
 /**
+ * Does this unit stay where it is, striking whoever comes next to it?
+ */
+bool BattleUnit::isRooted() const
+{
+	return _unitRules && _unitRules->isRooted();
+}
+
+/**
  * Is the unit afraid to pathfind through fire?
  * @return True if this unit has a penalty when pathfinding through fire.
  */

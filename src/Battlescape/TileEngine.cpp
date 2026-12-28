@@ -2604,7 +2604,7 @@ std::vector<TileEngine::ReactionScore> TileEngine::getSpottingUnits(BattleUnit* 
 				}
 
 					// can actually see the target Tile, or we got hit
-				if ((bu->checkViewSector(unit->getPosition()) || gotHit) &&
+				if ((bu->checkViewSector(unit->getPosition()) || gotHit || bu->isRooted()) &&
 					// can actually target the unit
 					canTargetUnit(&originVoxel, tile, &targetVoxel, bu, false) &&
 					// can actually see the unit
@@ -2742,7 +2742,7 @@ TileEngine::ReactionScore TileEngine::determineReactionType(BattleUnit *unit, Ba
 	}
 
 	int tempDirection = unit->getDirection();
-	if (Mod::EXTENDED_MELEE_REACTIONS == 2)
+	if (Mod::EXTENDED_MELEE_REACTIONS == 2 || unit->isRooted())
 	{
 		// temporarily face the target to allow melee reactions when attacked from any side, not just from the front
 		tempDirection = getDirectionTo(unit->getPosition(), target->getPosition());

@@ -484,6 +484,7 @@ private:
 	int _fireReaction = 0; // UnitFireReaction
 	bool _vip;
 	bool _cosmetic, _ignoredByAI;
+	bool _rooted = false; // fire-improvements
 	bool _canPanic;
 	bool _canBeMindControlled;
 	int _berserkChance;
@@ -612,6 +613,8 @@ public:
 	bool isCosmetic() const { return _cosmetic; }
 	/// Should this unit be ignored by the AI?
 	bool isIgnoredByAI() const { return _ignoredByAI; }
+	/// Is this a unit that stays where it is and strikes whoever comes next to it, on any side? It needs not be killed to win.
+	bool isRooted() const { return _rooted; }
 	/// Checks if this unit can panic.
 	bool canPanic() const { return _canPanic; }
 	/// Checks if this unit can be mind controlled.

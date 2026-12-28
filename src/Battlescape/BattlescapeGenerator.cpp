@@ -1825,7 +1825,7 @@ void BattlescapeGenerator::deployAliens(const AlienDeployment *deployment)
 				outside = false;
 			}
 			Unit *rule = _game->getMod()->getUnit(alienName, true);
-			BattleUnit *unit = addAlien(rule, dd.alienRank, outside, dd.anyNode);
+			BattleUnit *unit = addAlien(rule, dd.alienRank, outside, dd.anyNode, dd.onObjects);
 			size_t itemLevel = (size_t)(_game->getMod()->getAlienItemLevels().at(_save->getAlienItemLevel()).at(RNG::generate(0,9)));
 			if (unit)
 			{
@@ -1873,12 +1873,53 @@ void BattlescapeGenerator::deployAliens(const AlienDeployment *deployment)
  * @param alienRank The rank of the alien, used for spawn point search.
  * @param outside Whether the alien should spawn outside or inside the UFO.
  * @param anyNode With no spawn point left: start on any free route node away from X-COM's units.
+ * @param onObjects Terrain sets and their objects: start in place of one of these instead (if there is none left, not at all).
  * @return Pointer to the created unit.
  */
-BattleUnit *BattlescapeGenerator::addAlien(Unit *rules, int alienRank, bool outside, bool anyNode)
+BattleUnit *BattlescapeGenerator::addAlien(Unit *rules, int alienRank, bool outside, bool anyNode, const std::map<std::string, std::vector<int> > &onObjects)
 {
 	BattleUnit *unit = _save->createTempUnit(rules, FACTION_HOSTILE, _unitSequence++);
 	Node *node = 0;
+
+	if (!onObjects.empty())
+	{
+		std::vector<Tile*> tiles;
+		for (int i = 0; i < _save->getMapSizeXYZ(); ++i)
+		{
+			Tile *tile = _save->getTile(i);
+			int id, set;
+			tile->getMapData(&id, &set, O_OBJECT);
+			if (set < 0 || !tile->getMapData(O_OBJECT) || tile->getUnit() || tile->hasNoFloor(_save)) continue;
+			auto found = onObjects.find(_save->getMapDataSets()->at(set)->getName());
+			if (found == onObjects.end() || std::find(found->second.begin(), found->second.end(), id) == found->second.end()) continue;
+			bool away = true;
+			for (const auto *soldier : *_save->getUnits())
+			{
+				away &= soldier->getOriginalFaction() != FACTION_PLAYER || Position::distance2d(soldier->getPosition(), tile->getPosition()) >= 5;
+			}
+			if (away) tiles.push_back(tile);
+		}
+		while (!tiles.empty())
+		{
+			const size_t pick = RNG::generate(0, tiles.size() - 1);
+			Tile *tile = tiles[pick];
+			int id, set;
+			tile->getMapData(&id, &set, O_OBJECT);
+			MapData *object = tile->getMapData(O_OBJECT);
+			tile->setMapData(nullptr, -1, -1, O_OBJECT);
+			if (_save->setUnitPosition(unit, tile->getPosition()))
+			{
+				unit->setRankInt(alienRank);
+				unit->setDirection(RNG::generate(0, 7));
+				_save->getUnits()->push_back(unit);
+				return unit;
+			}
+			tile->setMapData(object, id, set, O_OBJECT);
+			tiles.erase(tiles.begin() + pick);
+		}
+		delete unit;
+		return nullptr;
+	}
 
 	// safety to avoid index out of bounds errors
 	if (alienRank > 7)

@@ -41,6 +41,7 @@ struct DeploymentData
 	int lowQty, medQty, highQty, dQty, extraQty;
 	int percentageOutsideUfo;
 	bool anyNode; // fire-improvements: with no spawn point left, start on any free route node away from X-COM
+	std::map<std::string, std::vector<int> > onObjects; // terrain set: objects; the aliens start in place of these, or not at all
 	std::vector<ItemSet> itemSets, extraRandomItems;
 	DeploymentData() : alienRank(0), lowQty(0), medQty(0), highQty(0), dQty(0), extraQty(0), percentageOutsideUfo(0), anyNode(false) { }
 };

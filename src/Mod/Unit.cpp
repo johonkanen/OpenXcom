@@ -122,6 +122,7 @@ void Unit::load(const YAML::YamlNodeReader& node, Mod *mod)
 	reader.tryRead("vip", _vip);
 	reader.tryRead("cosmetic", _cosmetic);
 	reader.tryRead("ignoredByAI", _ignoredByAI);
+	reader.tryRead("rooted", _rooted);
 	reader.tryRead("canPanic", _canPanic);
 	reader.tryRead("canBeMindControlled", _canBeMindControlled);
 	reader.tryRead("berserkChance", _berserkChance);
