@@ -106,7 +106,7 @@ public:
 	const std::vector<int> &getRuinRevealCount() const { return _ruinRevealCount; }
 	/// The event when an interrogated alien gives ruins away.
 	const std::string &getRuinRevealEvent() const { return _ruinRevealEvent; }
-	/// The pyramid, one hidden and always guarded place that stays until it is won: its mission and deployment.
+	/// The pyramid, one hidden and always guarded place that stays until it is won (or, with placedItems, until its item is out): its mission and deployment.
 	const std::string &getPyramidMission() const { return _pyramidMission; }
 	const std::string &getPyramidDeployment() const { return _pyramidDeployment; }
 	/// The research that finds it, and the ranks of live aliens that give it away.

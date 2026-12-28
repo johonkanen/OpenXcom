@@ -1362,6 +1362,31 @@ void DebriefingState::prepareDebriefing()
 		}
 	}
 
+	// placedItems (fire-improvements): getting the item out is enough, the aliens may stay
+	const bool placedItems = ruleDeploy && !ruleDeploy->getPlacedItems().empty();
+	auto isWayOut = [&](const Tile *tile)
+	{
+		return tile && (tile->getFloorSpecialTileType() == START_POINT || (placedItems && tile->getFloorSpecialTileType() == END_POINT));
+	};
+	bool placedItemRecovered = false;
+	if (placedItems && playersSurvived > 0)
+	{
+		for (const auto* item : *battle->getItems())
+		{
+			if (ruleDeploy->getPlacedItems().count(item->getRules()->getType()) == 0) continue;
+			const BattleUnit *owner = item->getOwner();
+			const bool carried = owner && owner->getOriginalFaction() == FACTION_PLAYER && owner->getFaction() == FACTION_PLAYER && !owner->isOut();
+			if (!aborted || (owner ? carried && isWayOut(owner->getTile()) : isWayOut(item->getTile())))
+			{
+				placedItemRecovered = true;
+			}
+		}
+		if (placedItemRecovered)
+		{
+			success = true;
+		}
+	}
+
 	// if it's a UFO, let's see what happens to it
 	for (auto ufoIt = save->getUfos()->begin(); ufoIt != save->getUfos()->end(); ++ufoIt)
 	{
@@ -1937,7 +1962,7 @@ void DebriefingState::prepareDebriefing()
 		{
 			for (int i = 0; i < battle->getMapSizeXYZ(); ++i)
 			{
-				if (battle->getTile(i)->getFloorSpecialTileType() == START_POINT)
+				if (isWayOut(battle->getTile(i)))
 					recoverItems(battle->getTile(i)->getInventory(), base, craft);
 			}
 		}
@@ -1979,7 +2004,7 @@ void DebriefingState::prepareDebriefing()
 			// recover items from the craft floor
 			for (int i = 0; i < battle->getMapSizeXYZ(); ++i)
 			{
-				if (battle->getTile(i)->getFloorSpecialTileType() == START_POINT)
+				if (isWayOut(battle->getTile(i)))
 					recoverItems(battle->getTile(i)->getInventory(), base, craft);
 			}
 		}
@@ -2200,7 +2225,7 @@ void DebriefingState::prepareDebriefing()
 	_missionStatistics->success = success;
 
 	// fire-improvements exodus
-	if (pyramid && success)
+	if (pyramid && success && (placedItemRecovered || !placedItems)) // it stays as long as its item is still inside
 	{
 		auto* sites = save->getMissionSites();
 		sites->erase(std::find(sites->begin(), sites->end(), pyramid));
