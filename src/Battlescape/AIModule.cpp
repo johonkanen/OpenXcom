@@ -506,6 +506,12 @@ void AIModule::think(BattleAction *action)
 		Log(LOG_INFO) << "Currently using " << AIMode << " behaviour";
 	}
 
+	if (_unit->isRooted())
+	{
+		rootedAction(action);
+		return;
+	}
+
 	if (_unit->isLeeroyJenkins())
 	{
 		dont_think(action);
@@ -3250,6 +3256,32 @@ void AIModule::meleeAttack()
 	_attackAction.target = _aggroTarget->getPosition();
 	_attackAction.type = BA_HIT;
 	_attackAction.weapon = _unit->getUtilityWeapon(BT_MELEE);
+}
+
+
+/**
+ * A rooted unit never leaves its place: it strikes the weakest enemy next to it, whichever side that is on.
+ * @param action The action to fill in; none if nobody is in reach.
+ */
+void AIModule::rootedAction(BattleAction *action)
+{
+	action->type = BA_NONE;
+	_unit->setCharging(nullptr);
+	BattleItem *weapon = _unit->getUtilityWeapon(BT_MELEE);
+	if (!weapon || !BattleActionCost(BA_HIT, _unit, weapon).haveTU()) return;
+	_aggroTarget = nullptr;
+	for (auto *bu : *_save->getUnits())
+	{
+		if (bu->isOut() || bu->getFaction() == _unit->getFaction() || (bu->getFaction() != _targetFaction && bu->getFaction() != FACTION_PLAYER)) continue;
+		if (_aggroTarget && bu->getHealth() >= _aggroTarget->getHealth()) continue;
+		if (_save->getTileEngine()->validMeleeRange(_unit, bu, _save->getTileEngine()->getDirectionTo(_unit->getPosition(), bu->getPosition()))) _aggroTarget = bu;
+	}
+	if (!_aggroTarget) return;
+	meleeAttack();
+	action->type = _attackAction.type;
+	action->target = _attackAction.target;
+	action->weapon = _attackAction.weapon;
+	action->updateTU();
 }
 
 

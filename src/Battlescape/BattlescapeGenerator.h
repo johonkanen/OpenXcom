@@ -102,7 +102,7 @@ private:
 	/// Tries to set a custom craft inventory tile.
 	void setCustomCraftInventoryTile();
 	/// Adds an alien to the game.
-	BattleUnit *addAlien(Unit *rules, int alienRank, bool outside, bool anyNode = false);
+	BattleUnit *addAlien(Unit *rules, int alienRank, bool outside, bool anyNode = false, const std::map<std::string, std::vector<int> > &onObjects = {});
 	/// Adds a civilian to the game.
 	BattleUnit *addCivilian(Unit *rules, int nodeRank);
 	/// Places an item on a soldier based on equipment layout.

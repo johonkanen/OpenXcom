@@ -91,7 +91,7 @@ void UnitWalkBState::deinit()
  */
 void UnitWalkBState::think()
 {
-	if (!_unit->getArmor()->allowsMoving())
+	if (!_unit->getArmor()->allowsMoving() || _unit->isRooted())
 	{
 		_pf->abortPath();
 		_parent->popState();

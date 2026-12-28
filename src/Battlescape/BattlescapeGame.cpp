@@ -3011,6 +3011,10 @@ BattlescapeTally BattlescapeGame::tallyUnits()
 				{
 					// don't count surrendered units
 				}
+				else if (bu->isRooted())
+				{
+					// don't count units that never leave their place
+				}
 				else
 				{
 					tally.liveAliens++;

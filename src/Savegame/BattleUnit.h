@@ -892,6 +892,8 @@ public:
 	bool isCosmetic() const;
 	/// Should this AI unit (alien or civilian) be ignored by other AI units?
 	bool isIgnoredByAI() const;
+	/// Does this unit stay where it is, striking whoever comes next to it?
+	bool isRooted() const;
 	/// Marks this unit as resummoned fake civilian and therefore won't count for civilian scoring in the Debriefing.
 	void markAsResummonedFakeCivilian() { _resummonedFakeCivilian = true; _status = STATUS_IGNORE_ME; }
 	/// Is this unit a resummoned fake civilian?
