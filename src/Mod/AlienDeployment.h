@@ -40,8 +40,9 @@ struct DeploymentData
 	std::string customUnitType;
 	int lowQty, medQty, highQty, dQty, extraQty;
 	int percentageOutsideUfo;
+	bool anyNode; // fire-improvements: with no spawn point left, start on any free route node away from X-COM
 	std::vector<ItemSet> itemSets, extraRandomItems;
-	DeploymentData() : alienRank(0), lowQty(0), medQty(0), highQty(0), dQty(0), extraQty(0), percentageOutsideUfo(0) { }
+	DeploymentData() : alienRank(0), lowQty(0), medQty(0), highQty(0), dQty(0), extraQty(0), percentageOutsideUfo(0), anyNode(false) { }
 };
 struct BriefingData
 {

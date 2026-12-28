@@ -1825,7 +1825,7 @@ void BattlescapeGenerator::deployAliens(const AlienDeployment *deployment)
 				outside = false;
 			}
 			Unit *rule = _game->getMod()->getUnit(alienName, true);
-			BattleUnit *unit = addAlien(rule, dd.alienRank, outside);
+			BattleUnit *unit = addAlien(rule, dd.alienRank, outside, dd.anyNode);
 			size_t itemLevel = (size_t)(_game->getMod()->getAlienItemLevels().at(_save->getAlienItemLevel()).at(RNG::generate(0,9)));
 			if (unit)
 			{
@@ -1872,9 +1872,10 @@ void BattlescapeGenerator::deployAliens(const AlienDeployment *deployment)
  * @param rules Pointer to the Unit which holds info about the alien .
  * @param alienRank The rank of the alien, used for spawn point search.
  * @param outside Whether the alien should spawn outside or inside the UFO.
+ * @param anyNode With no spawn point left: start on any free route node away from X-COM's units.
  * @return Pointer to the created unit.
  */
-BattleUnit *BattlescapeGenerator::addAlien(Unit *rules, int alienRank, bool outside)
+BattleUnit *BattlescapeGenerator::addAlien(Unit *rules, int alienRank, bool outside, bool anyNode)
 {
 	BattleUnit *unit = _save->createTempUnit(rules, FACTION_HOSTILE, _unitSequence++);
 	Node *node = 0;
@@ -1893,6 +1894,36 @@ BattleUnit *BattlescapeGenerator::addAlien(Unit *rules, int alienRank, bool outs
 			node = _save->getSpawnNode(Node::nodeRank[alienRank][i], unit);
 	}
 
+	Position start = node ? node->getPosition() : Position(-1, -1, -1);
+	if (!node && anyNode)
+	{
+		std::vector<std::pair<Node*, Position> > places;
+		const int reach = unit->getArmor()->getSize() - 1; // a large unit may cover the node with any of its tiles
+		for (auto *other : *_save->getNodes())
+		{
+			if (other->isDummy() || ((other->getType() & Node::TYPE_FLYING) && unit->getMovementType() != MT_FLY)) continue;
+			bool away = true;
+			for (const auto *soldier : *_save->getUnits())
+			{
+				away &= soldier->getOriginalFaction() != FACTION_PLAYER || Position::distance2d(soldier->getPosition(), other->getPosition()) >= 12;
+			}
+			for (int x = -reach; away && x <= 0; ++x)
+			{
+				for (int y = -reach; y <= 0; ++y)
+				{
+					const Position place = other->getPosition() + Position(x, y, 0);
+					if (_save->setUnitPosition(unit, place, true)) places.push_back(std::make_pair(other, place));
+				}
+			}
+		}
+		if (!places.empty())
+		{
+			const auto &pick = places[RNG::generate(0, places.size() - 1)];
+			node = pick.first;
+			start = pick.second;
+		}
+	}
+
 	int aliensFacingCraftOdds = 20 * _game->getSavedGame()->getDifficultyCoefficient();
 	{
 		int diff = _game->getSavedGame()->getDifficulty();
@@ -1903,7 +1934,7 @@ BattleUnit *BattlescapeGenerator::addAlien(Unit *rules, int alienRank, bool outs
 		}
 	}
 
-	if (node && _save->setUnitPosition(unit, node->getPosition()))
+	if (node && _save->setUnitPosition(unit, start))
 	{
 		unit->getAIModule()->setStartNode(node);
 		unit->setRankInt(alienRank);
