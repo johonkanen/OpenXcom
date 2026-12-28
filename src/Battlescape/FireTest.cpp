@@ -45,6 +45,8 @@
 #include "../Mod/Mod.h"
 #include "../Mod/Unit.h"
 #include "../Mod/Armor.h"
+#include "../Mod/ArticleDefinition.h"
+#include "../Ufopaedia/ArticleStateTFTD.h"
 #include "../Mod/MapData.h"
 #include "../Mod/MapDataSet.h"
 #include "../Mod/RuleSoldier.h"
@@ -154,6 +156,7 @@ struct Runner
 	int turnsPlayed = 0;
 	Uint32 turnsStart = 0;
 	bool touch = false;        // -fireGuardians touch: only a Tentaculat against the squad
+	bool moreGuardians = false; // -fireGuardians more: the aliens from other mods instead
 	bool guardians = false;    // -fireGuardians 1 with -fireLook: also line up the Mars guardians and their corpses
 	std::string lookTerrain;   // -fireLook <terrain>: screenshots of a generated map (mission from -fireMission with -fireUfo none)
 	int shade = 0;             // -fireShade <0-15>: world shade for the battle (0 day, 15 darkest night)
@@ -2520,6 +2523,27 @@ void marsTextsFit(Game *game)
 	ok &= h <= 96;
 	d << "interrogation message " << h << " of 96 pixels high";
 	report("mars_texts_fit", ok, d.str());
+	// the aliens' articles: the text ends above the page's buttons, on the right half
+	auto shown = std::make_shared<ArticleCommonState>();
+	std::string tooLong;
+	int articles = 0;
+	for (const char *n : { "AQUATOID", "TASOTH", "TRISCENE", "BIODRONE", "TENTACULAT", "PHARAOH", "MINOTAUR", "SCORPOID", "SENTINEL", "MARS_CRAWLER" })
+	{
+		for (const char *part : { "", "_AUTOPSY" })
+		{
+			const std::string id = std::string("STR_") + n + part;
+			auto *article = dynamic_cast<ArticleDefinitionTFTD*>(game->getMod()->getUfopaediaArticle(id, true));
+			const int tall = article ? height(article->text_width, game->getLanguage()->getString(article->getTextForPage(0))) : 999;
+			++articles;
+			if (tall > 136 || !game->getMod()->getSurface(article->image_id, false)) tooLong += " " + id + " " + std::to_string(tall);
+			if (runner.marsShots && article)
+			{
+				ArticleStateTFTD page(article, shown);
+				stateShot(game, &page, "article_" + id);
+			}
+		}
+	}
+	report("mars_articles_fit", tooLong.empty(), std::to_string(articles) + " articles about the aliens, too long or without a picture:" + (tooLong.empty() ? " none" : tooLong));
 	if (runner.marsShots)
 	{
 		GeoscapeEventState event(*game->getMod()->getEvent("STR_RUINS_REVEALED_EVENT", true));
@@ -2746,6 +2770,7 @@ bool requested()
 		{
 			runner.guardians = true;
 			runner.touch = args[i + 1] == "touch";
+			runner.moreGuardians = args[i + 1] == "more";
 		}
 		if (args[i] == "-fireShade")
 		{
@@ -3842,9 +3867,19 @@ void marsGuardians(SavedBattleGame *save, bool vault)
 		sprites &= set && set->getFrame(0);
 	}
 	const bool ok = vault
-		? n["STR_BIODRONE_TERRORIST"] >= 2 && n["STR_TENTACULAT_TERRORIST"] >= 1 && n["STR_AQUATOID_SEER"] == 2 && n["STR_AQUATOID_SOLDIER"] >= 5
-		: n["STR_TRISCENE_TERRORIST"] == 1 && n["STR_TASOTH_HIGH_GUARD"] >= 2 && n["STR_TASOTH_SOLDIER"] >= 6; // one or two may find no free place
-	report(vault ? "mars_vault_guardians" : "mars_pyramid_guardians", ok && armed && sprites && n.size() == (vault ? 4u : 3u), countsText(n) + " (" + std::to_string(total)
+		? n["STR_PHARAOH_RULER"] == 1 && n["STR_SENTINEL_TERRORIST"] == 2 && n["STR_BIODRONE_TERRORIST"] >= 1 && n["STR_TENTACULAT_TERRORIST"] >= 1 && n["STR_AQUATOID_SEER"] == 2 && n["STR_AQUATOID_SOLDIER"] >= 5
+		: n["STR_TRISCENE_TERRORIST"] == 1 && n["STR_MINOTAUR_TERRORIST"] >= 2 && n["STR_SCORPOID_GUARD"] >= 3 && n["STR_TASOTH_HIGH_GUARD"] == 2 && n["STR_TASOTH_SOLDIER"] >= 3;
+	if (vault)
+	{
+		Position ruler(-1, -1, -1), key(-1, -1, -1);
+		int fromSoldiers = 1000;
+		for (auto *u : *save->getUnits()) if (u->getType() == "STR_PHARAOH_RULER") ruler = u->getPosition();
+		for (auto *i : *save->getItems()) if (i->getRules()->getType() == "STR_MARTIAN_KEYSTONE" && i->getTile()) key = i->getTile()->getPosition();
+		for (auto *u : *save->getUnits()) if (u->getOriginalFaction() == FACTION_PLAYER && !u->isOut()) fromSoldiers = std::min(fromSoldiers, Position::distance2d(u->getPosition(), key));
+		report("mars_keystone_near_pharaoh", key.x >= 0 && ruler.x >= 0 && Position::distance2d(ruler, key) <= 8, "ruler at " + str(ruler) + ", keystone at " + str(key) + ", "
+			+ std::to_string(fromSoldiers) + " tiles from the nearest soldier");
+	}
+	report(vault ? "mars_vault_guardians" : "mars_pyramid_guardians", ok && armed && sprites && n.size() == (vault ? 6u : 5u), countsText(n) + " (" + std::to_string(total)
 		+ "); all armed " + (armed ? "yes" : "no") + ", sprites " + (sprites ? "yes" : "no"));
 }
 
@@ -3855,6 +3890,12 @@ void marsEndBattle(BattlescapeState *bs)
 	const std::string type = save->getMissionType();
 	int soldiers = 0, aliens = 0;
 	if (!runner.marsRetreat && runner.marsStep != "vault_retreat" && type.rfind("STR_MARS_PYRAMID_P", 0) == 0) marsGuardians(save, type == "STR_MARS_PYRAMID_P2");
+	if (type.rfind("STR_MARS_RUINS_", 0) == 0)
+	{
+		bool armed;
+		auto n = alienCounts(save, armed);
+		report("mars_ruin_crawler_" + runner.marsStep, n["STR_MARS_CRAWLER_TERRORIST"] == 1 && n.size() >= 2, countsText(n));
+	}
 	if (runner.marsShots)
 	{
 		{
@@ -4108,7 +4149,41 @@ void think(BattlescapeState *bs)
 				report("look_aliens", armed || runner.missionType.rfind("STR_MARS_", 0) != 0, countsText(n) + (armed ? "" : " (some unarmed)"));
 			}
 			Position c;
-			if (runner.guardians && forceOpenArea(save, 15, 7, c))
+			if (runner.moreGuardians && forceOpenArea(save, 15, 7, c))
+			{
+				int i = 0;
+				bool whole = true;
+				std::string blank;
+				for (const char *type : { "STR_PHARAOH_RULER", "STR_MINOTAUR_TERRORIST", "STR_SCORPOID_GUARD", "STR_SENTINEL_TERRORIST", "STR_MARS_CRAWLER_TERRORIST" })
+				{
+					BattleUnit *u = spawn(save, type, FACTION_HOSTILE, c + Position(1 + 2 * i, 1, 0));
+					u->setDirection(3);
+					u->setVisible(true);
+					if (u->getArmor()->getSize() == 1) // the same kind falling, half way
+					{
+						BattleUnit *f = spawn(save, type, FACTION_HOSTILE, c + Position(1 + 2 * i, 5, 0));
+						f->setVisible(true);
+						f->setHealthForTest(0);
+						f->startFalling();
+						for (int k = 0; k < u->getArmor()->getDeathFrames() / 2; ++k) f->keepFalling();
+					}
+					const SurfaceSet *set = bs->getGame()->getMod()->getSurfaceSet(u->getArmor()->getSpriteSheet());
+					const int first = u->getArmor()->getDrawingRoutine() == 1 ? 64 : 264;
+					for (int k = 0; u->getArmor()->getSize() == 1 && k < u->getArmor()->getDeathFrames(); ++k)
+						if (!set->getFrame(first + k)) { whole = false; blank += std::string(" ") + type; }
+					++i;
+				}
+				i = 0;
+				for (const char *type : { "STR_PHARAOH_CORPSE", "STR_MINOTAUR_CORPSE", "STR_SCORPOID_CORPSE", "STR_SENTINEL_CORPSE" })
+					save->createItemForTile(type, save->getTile(c + Position(1 + 2 * i++, 3, 0)));
+				const Position at[] = { Position(0, 0, 0), Position(1, 0, 0), Position(0, 1, 0), Position(1, 1, 0) };
+				for (int k = 0; k < 4; ++k) save->createItemForTile("MARS_CRAWLER_CORPSE_" + std::to_string(k + 1), save->getTile(c + Position(9, 4, 0) + at[k]));
+				report("guardians_more_frames", whole, "death frames missing:" + (blank.empty() ? " none" : blank));
+				runner.lookSpots = { c + Position(4, 3, 0), c + Position(9, 3, 0) };
+				save->setGlobalShade(1);
+				save->getTileEngine()->calculateLighting(LL_AMBIENT, TileEngine::invalid, 0, true);
+			}
+			else if (runner.guardians && forceOpenArea(save, 15, 7, c))
 			{
 				int i = 0;
 				for (const char *type : { "STR_AQUATOID_SOLDIER", "STR_TASOTH_SOLDIER", "STR_BIODRONE_TERRORIST", "STR_TENTACULAT_TERRORIST", "STR_TRISCENE_TERRORIST", "STR_SECTOID_SOLDIER" })
