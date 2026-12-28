@@ -129,6 +129,9 @@ EOF
       # overhaul: the keystone is carried out past living guards; stock: pyramid and vault are cleared
       run -fireMars 1 -fireMarsVault "$([ "$mode" = stock ] && echo win || echo carry)" -fireTest "$U/mars.jsonl"
       outs+=("$U/mars.jsonl")
+      # the rooted Grasper: strikes on every side, only next to it, and need not be killed
+      run -fireUfo none -fireLook MARS_CRYPT -fireMission STR_MARS_PYRAMID_P2 -fireGuardians grasp -fireSeed 4 -fireTest "$U/grasper.jsonl"
+      outs+=("$U/grasper.jsonl")
     fi
   fi
 

@@ -156,6 +156,7 @@ struct Runner
 	int turnsPlayed = 0;
 	Uint32 turnsStart = 0;
 	bool touch = false;        // -fireGuardians touch: only a Tentaculat against the squad
+	bool grasp = false;         // -fireGuardians grasp: a Grasper and a soldier on every side of it
 	bool moreGuardians = false; // -fireGuardians more: the aliens from other mods instead
 	bool guardians = false;    // -fireGuardians 1 with -fireLook: also line up the Mars guardians and their corpses
 	std::string lookTerrain;   // -fireLook <terrain>: screenshots of a generated map (mission from -fireMission with -fireUfo none)
@@ -2527,11 +2528,12 @@ void marsTextsFit(Game *game)
 	auto shown = std::make_shared<ArticleCommonState>();
 	std::string tooLong;
 	int articles = 0;
-	for (const char *n : { "AQUATOID", "TASOTH", "TRISCENE", "BIODRONE", "TENTACULAT", "PHARAOH", "MINOTAUR", "SCORPOID", "SENTINEL", "MARS_CRAWLER" })
+	for (const char *n : { "AQUATOID", "TASOTH", "TRISCENE", "BIODRONE", "TENTACULAT", "PHARAOH", "SCORPOID", "SENTINEL", "MARS_CRAWLER", "GRASPER", "CALCIUM_MAN", "GRAND_MASTER" })
 	{
 		for (const char *part : { "", "_AUTOPSY" })
 		{
 			const std::string id = std::string("STR_") + n + part;
+			if (*part && (std::string(n) == "CALCIUM_MAN" || std::string(n) == "GRAND_MASTER")) continue; // met only in the last mission
 			auto *article = dynamic_cast<ArticleDefinitionTFTD*>(game->getMod()->getUfopaediaArticle(id, true));
 			const int tall = article ? height(article->text_width, game->getLanguage()->getString(article->getTextForPage(0))) : 999;
 			++articles;
@@ -2771,6 +2773,7 @@ bool requested()
 			runner.guardians = true;
 			runner.touch = args[i + 1] == "touch";
 			runner.moreGuardians = args[i + 1] == "more";
+			runner.grasp = args[i + 1] == "grasp";
 		}
 		if (args[i] == "-fireShade")
 		{
@@ -3868,7 +3871,7 @@ void marsGuardians(SavedBattleGame *save, bool vault)
 	}
 	const bool ok = vault
 		? n["STR_PHARAOH_RULER"] == 1 && n["STR_SENTINEL_TERRORIST"] == 2 && n["STR_BIODRONE_TERRORIST"] >= 1 && n["STR_TENTACULAT_TERRORIST"] >= 1 && n["STR_AQUATOID_SEER"] == 2 && n["STR_AQUATOID_SOLDIER"] >= 5
-		: n["STR_TRISCENE_TERRORIST"] == 1 && n["STR_MINOTAUR_TERRORIST"] >= 2 && n["STR_SCORPOID_GUARD"] >= 3 && n["STR_TASOTH_HIGH_GUARD"] == 2 && n["STR_TASOTH_SOLDIER"] >= 3;
+		: n["STR_TRISCENE_TERRORIST"] == 1 && n["STR_SCORPOID_GUARD"] >= 3 && n["STR_TASOTH_HIGH_GUARD"] == 2 && n["STR_TASOTH_SOLDIER"] >= 5 && n["STR_GRASPER_TERRORIST"] >= 6;
 	if (vault)
 	{
 		Position ruler(-1, -1, -1), key(-1, -1, -1);
@@ -3883,6 +3886,71 @@ void marsGuardians(SavedBattleGame *save, bool vault)
 		+ "); all armed " + (armed ? "yes" : "no") + ", sprites " + (sprites ? "yes" : "no"));
 }
 
+/// A Grasper strikes a soldier next to it on every side, whichever way it faces, in its own turn and in reaction; it never
+/// strikes farther and never moves.
+void testGrasper(BattlescapeState *bs, SavedBattleGame *save)
+{
+	Position c;
+	BattleUnit *soldier = nullptr;
+	for (auto *u : *save->getUnits())
+	{
+		if (u->getFaction() == FACTION_HOSTILE && !u->isOut()) u->instaKill();
+		else if (!soldier && u->getFaction() == FACTION_PLAYER && !u->isOut() && u->getArmor()->getSize() == 1) soldier = u;
+	}
+	if (!soldier || !forceOpenArea(save, 7, 7, c)) { report("grasper", false, "no soldier or no open area"); return; }
+	const Position middle = c + Position(3, 3, 0);
+	BattleUnit *grasper = spawn(save, "STR_GRASPER_TERRORIST", FACTION_HOSTILE, middle);
+	int strikes = 0, reactions = 0, distant = 0, farReactions = 0, stays = 0;
+	for (int away = 1; away <= 2; ++away)
+	{
+		for (int side = 0; side < 8; ++side)
+		{
+			Position v;
+			Pathfinding::directionToVector(side, &v);
+			soldier->setTile(nullptr, save);
+			save->setUnitPosition(soldier, middle + Position(v.x * away, v.y * away, 0));
+			grasper->setDirection((side + 4) % 8); // its back to the soldier
+			grasper->setTimeUnits(grasper->getBaseStats()->tu);
+			soldier->setTimeUnits(1);
+			save->getTileEngine()->calculateFOV(middle, 20);
+			BattleAction walked;
+			walked.actor = soldier;
+			walked.type = BA_WALK;
+			walked.target = soldier->getPosition();
+			(away == 1 ? reactions : farReactions) += save->getTileEngine()->checkReactionFire(soldier, walked);
+			grasper->setDirection((side + 4) % 8);
+			grasper->setTimeUnits(grasper->getBaseStats()->tu);
+			if (!grasper->getAIModule()) grasper->setAIModule(new AIModule(save, grasper, nullptr));
+			BattleAction action;
+			action.actor = grasper;
+			action.number = 1;
+			grasper->think(&action);
+			(away == 1 ? strikes : distant) += action.type == BA_HIT && action.target == soldier->getPosition();
+			stays += action.type == BA_HIT || action.type == BA_NONE;
+		}
+	}
+	report("grasper", strikes == 8 && reactions == 8 && distant == 0 && farReactions == 0 && stays == 16, "a soldier next to it, behind its back: struck from " + std::to_string(strikes) + " of 8 sides in its turn, "
+		+ std::to_string(reactions) + " in reaction; two tiles away " + std::to_string(distant) + " and " + std::to_string(farReactions) + "; tried to move " + std::to_string(16 - stays) + " times");
+	report("grasper_not_counted", bs->getBattleGame()->tallyUnits().liveAliens == 0, "aliens left to kill with only a Grasper alive: " + std::to_string(bs->getBattleGame()->tallyUnits().liveAliens));
+}
+
+/// Graspers grow in place of objects, on tiles of their own, and don't count among the aliens left to kill.
+void graspersRooted(SavedBattleGame *save)
+{
+	int graspers = 0, bad = 0, others = 0;
+	for (auto *u : *save->getUnits())
+	{
+		if (u->isOut() || u->getOriginalFaction() != FACTION_HOSTILE) continue;
+		if (!u->isRooted()) { ++others; continue; }
+		++graspers;
+		if (!u->getTile() || u->getTile()->getMapData(O_OBJECT) || u->getTile()->hasNoFloor(save)) ++bad;
+	}
+	if (!graspers) return;
+	const int left = save->getBattleGame()->tallyUnits().liveAliens;
+	report("mars_graspers_" + runner.marsStep, bad == 0 && left == others, std::to_string(graspers) + " Graspers, " + std::to_string(bad) + " on a bad tile; aliens to kill " + std::to_string(left)
+		+ " of " + std::to_string(graspers + others));
+}
+
 /// Win at once: every alien dies, the battle ends with the squad alive. A next stage is checked when it loads.
 void marsEndBattle(BattlescapeState *bs)
 {
@@ -3890,11 +3958,18 @@ void marsEndBattle(BattlescapeState *bs)
 	const std::string type = save->getMissionType();
 	int soldiers = 0, aliens = 0;
 	if (!runner.marsRetreat && runner.marsStep != "vault_retreat" && type.rfind("STR_MARS_PYRAMID_P", 0) == 0) marsGuardians(save, type == "STR_MARS_PYRAMID_P2");
+	graspersRooted(save);
+	if (type == "STR_MARS_CYDONIA_LANDING" || type == "STR_MARS_THE_FINAL_ASSAULT")
+	{
+		bool armed;
+		auto n = alienCounts(save, armed);
+		report("mars_cydonia_aliens_" + type, armed && (type == "STR_MARS_CYDONIA_LANDING" ? n["STR_CALCIUM_MAN_SOLDIER"] >= 3 : n["STR_ETHEREAL_GRAND_MASTER"] == 1), countsText(n));
+	}
 	if (type.rfind("STR_MARS_RUINS_", 0) == 0)
 	{
 		bool armed;
 		auto n = alienCounts(save, armed);
-		report("mars_ruin_crawler_" + runner.marsStep, n["STR_MARS_CRAWLER_TERRORIST"] == 1 && n.size() >= 2, countsText(n));
+		report("mars_ruin_crawler_" + runner.marsStep, n["STR_MARS_CRAWLER_TERRORIST"] == 1 && n.size() >= 2 && (type != "STR_MARS_RUINS_MU" || n["STR_GRASPER_TERRORIST"] >= 1), type + ": " + countsText(n));
 	}
 	if (runner.marsShots)
 	{
@@ -4149,12 +4224,18 @@ void think(BattlescapeState *bs)
 				report("look_aliens", armed || runner.missionType.rfind("STR_MARS_", 0) != 0, countsText(n) + (armed ? "" : " (some unarmed)"));
 			}
 			Position c;
+			if (runner.grasp)
+			{
+				testGrasper(bs, save);
+				finish(bs);
+				break;
+			}
 			if (runner.moreGuardians && forceOpenArea(save, 15, 7, c))
 			{
 				int i = 0;
 				bool whole = true;
 				std::string blank;
-				for (const char *type : { "STR_PHARAOH_RULER", "STR_MINOTAUR_TERRORIST", "STR_SCORPOID_GUARD", "STR_SENTINEL_TERRORIST", "STR_MARS_CRAWLER_TERRORIST" })
+				for (const char *type : { "STR_PHARAOH_RULER", "STR_CALCIUM_MAN_SOLDIER", "STR_ETHEREAL_GRAND_MASTER", "STR_GRASPER_TERRORIST", "STR_MARS_CRAWLER_TERRORIST" })
 				{
 					BattleUnit *u = spawn(save, type, FACTION_HOSTILE, c + Position(1 + 2 * i, 1, 0));
 					u->setDirection(3);
@@ -4168,13 +4249,13 @@ void think(BattlescapeState *bs)
 						for (int k = 0; k < u->getArmor()->getDeathFrames() / 2; ++k) f->keepFalling();
 					}
 					const SurfaceSet *set = bs->getGame()->getMod()->getSurfaceSet(u->getArmor()->getSpriteSheet());
-					const int first = u->getArmor()->getDrawingRoutine() == 1 ? 64 : 264;
+					const int routine = u->getArmor()->getDrawingRoutine(), first = routine == 1 ? 64 : routine == 4 ? 72 : routine == 9 ? 25 : 264;
 					for (int k = 0; u->getArmor()->getSize() == 1 && k < u->getArmor()->getDeathFrames(); ++k)
 						if (!set->getFrame(first + k)) { whole = false; blank += std::string(" ") + type; }
 					++i;
 				}
 				i = 0;
-				for (const char *type : { "STR_PHARAOH_CORPSE", "STR_MINOTAUR_CORPSE", "STR_SCORPOID_CORPSE", "STR_SENTINEL_CORPSE" })
+				for (const char *type : { "STR_PHARAOH_CORPSE", "STR_CALCIUM_MAN_CORPSE", "STR_GRAND_MASTER_CORPSE", "STR_GRASPER_CORPSE" })
 					save->createItemForTile(type, save->getTile(c + Position(1 + 2 * i++, 3, 0)));
 				const Position at[] = { Position(0, 0, 0), Position(1, 0, 0), Position(0, 1, 0), Position(1, 1, 0) };
 				for (int k = 0; k < 4; ++k) save->createItemForTile("MARS_CRAWLER_CORPSE_" + std::to_string(k + 1), save->getTile(c + Position(9, 4, 0) + at[k]));
