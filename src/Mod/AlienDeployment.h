@@ -139,6 +139,7 @@ private:
 	std::vector<std::tuple<size_t, std::string, std::string> > _alienRaceEvolution;
 	bool _noWeaponPile;
 	std::map<std::string, int> _placedItems; // fire-improvements: items lying somewhere on the map
+	std::string _placedItemsNear;
 public:
 	/// Creates a blank Alien Deployment ruleset.
 	AlienDeployment(const std::string &type);
@@ -326,6 +327,8 @@ public:
 	bool getNoWeaponPile() const { return _noWeaponPile; }
 	/// Gets the items (and how many) to put on random places of the map.
 	const std::map<std::string, int> &getPlacedItems() const { return _placedItems; }
+	/// Gets the unit type the placed items lie near; empty: anywhere.
+	const std::string &getPlacedItemsNear() const { return _placedItemsNear; }
 };
 
 // helper overloads for deserialization-only
