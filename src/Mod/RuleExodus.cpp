@@ -38,6 +38,7 @@ RuleExodus::~RuleExodus()
  * Loads the exodus from YAML.
  *   exodus:
  *     research: STR_X            # finishing it starts the exodus
+ *     needsSpacecraft: true      # ...not at once: a fully fuelled `spacecraft: true` craft gets a button for it, as for Cydonia
  *     earthDays: 180             # Earth holds out this long with every country still on X-COM's side...
  *     earthDaysMin: 30           # ...proportionally less with fewer, but at least this long
  *     globe: {...}               # the second world's map, like the top-level globe (plus textureSet)
@@ -70,6 +71,7 @@ RuleExodus::~RuleExodus()
 void RuleExodus::load(const YAML::YamlNodeReader& reader, Mod *mod)
 {
 	reader.tryRead("research", _research);
+	reader.tryRead("needsSpacecraft", _needsSpacecraft);
 	reader.tryRead("earthDays", _earthDays);
 	reader.tryRead("earthDaysMin", _earthDaysMin);
 	reader.tryRead("geoscapeBand", _geoscapeBand);

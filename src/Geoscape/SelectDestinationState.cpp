@@ -35,6 +35,8 @@
 #include "../Mod/AlienDeployment.h"
 #include "../Mod/RuleStartingCondition.h"
 #include "ConfirmCydoniaState.h"
+#include "ExodusState.h"
+#include "../Mod/RuleExodus.h"
 #include "../Engine/Options.h"
 
 namespace OpenXcom
@@ -129,7 +131,12 @@ SelectDestinationState::SelectDestinationState(std::vector<Craft*> crafts, Globe
 	_txtTitle->setVerticalAlign(ALIGN_MIDDLE);
 	_txtTitle->setWordWrap(true);
 
-	if (_crafts.size() != 1 ||
+	if (canStartExodus())
+	{
+		_btnCydonia->setText(tr("STR_EXODUS_BUTTON"));
+		_btnCydonia->onMouseClick((ActionHandler)&SelectDestinationState::btnExodusClick);
+	}
+	else if (_crafts.size() != 1 ||
 		_game->getSavedGame()->isOnExodusWorld() || // fire-improvements exodus: on the exodus world the final mission is a place on the map
 		_crafts.front()->getFuelPercentage() < 100 ||
 		!_crafts.front()->getRules()->getSpacecraft() ||
@@ -358,6 +365,23 @@ void SelectDestinationState::btnZoomOutRightClick(Action *)
 void SelectDestinationState::btnCancelClick(Action *)
 {
 	_game->popState();
+}
+
+/**
+ * fire-improvements exodus: with needsSpacecraft it is launched as the final mission is: its research done, from a fully
+ * fuelled spacecraft. Unlike there nobody has to be on board: everyone goes.
+ */
+bool SelectDestinationState::canStartExodus() const
+{
+	const RuleExodus *exodus = _game->getMod()->getExodus();
+	return exodus && exodus->needsSpacecraft() && !exodus->getResearch().empty() && !_game->getSavedGame()->isOnExodusWorld()
+		&& _crafts.size() == 1 && _crafts.front()->getRules()->getSpacecraft() && _crafts.front()->getFuelPercentage() >= 100
+		&& _game->getSavedGame()->isResearched(_game->getMod()->getResearch(exodus->getResearch(), true));
+}
+
+void SelectDestinationState::btnExodusClick(Action *)
+{
+	_game->pushState(new ExodusState(ExodusState::BEGIN, ExodusState::earthDays(_game->getSavedGame(), _game->getMod()->getExodus()), true));
 }
 
 void SelectDestinationState::btnCydoniaClick(Action *)

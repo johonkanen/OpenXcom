@@ -42,13 +42,15 @@ private:
 	Mode _mode;
 	Window *_window;
 	Text *_txtTitle, *_txtMessage;
-	TextButton *_btnOk;
+	TextButton *_btnOk, *_btnCancel;
 public:
-	/// Creates the exodus screen.
-	ExodusState(Mode mode, int days);
+	/// Creates the exodus screen; canCancel: the player may still stay (BEGIN).
+	ExodusState(Mode mode, int days, bool canCancel = false);
 	~ExodusState() = default;
 	/// BEGIN: moves everyone to the new world and asks where to build the base; FALLEN: the game is lost.
 	void btnOkClick(Action *action);
+	/// Not yet: back to the previous screen.
+	void btnCancelClick(Action *action);
 	/// Days Earth would hold out if the exodus started now: earthDays scaled by the countries still on
 	/// X-COM's side, at least earthDaysMin.
 	static int earthDays(const SavedGame *save, const RuleExodus *exodus);

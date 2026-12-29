@@ -51,6 +51,7 @@ class RuleExodus
 {
 private:
 	std::string _research;
+	bool _needsSpacecraft = false;
 	RuleGlobe *_globe;
 	int _earthDays, _earthDaysMin;
 	YAML::YamlString _base;
@@ -76,6 +77,8 @@ public:
 	void load(const YAML::YamlNodeReader& reader, Mod *mod);
 	/// The research project that starts the exodus.
 	const std::string &getResearch() const { return _research; }
+	/// Is the exodus launched from a fuelled spacecraft's destination screen (like Cydonia) instead of by the research itself?
+	bool needsSpacecraft() const { return _needsSpacecraft; }
 	/// The second world's map (polygons, textures, colours, texture set).
 	RuleGlobe *getGlobe() const { return _globe; }
 	/// Days Earth holds out after the exodus with every country still on X-COM's side.
