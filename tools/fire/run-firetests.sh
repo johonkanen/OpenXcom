@@ -14,7 +14,7 @@
 #                                 SUPPORT_SEEDS (default 5) maps per case
 #
 # Both modes also run the craftStaysAfterMission checks (assault_*.jsonl, chained ground missions): after a win
-# the craft hovers with its wounded and the gear that came back, flies on to a second UFO and is restocked at
+# the craft heads home with its wounded and the gear that came back, is redirected to a second UFO and is restocked at
 # home (win); a retreat sends it home (abort); with the option off it is stock (stock).
 # Both modes also run the Mars_Ruins campaign checks (mars.jsonl) when that mod's maps are imported.
 # "overhaul" turns on Fire_Overhaul and Building_Collapse; "stock" leaves both off.

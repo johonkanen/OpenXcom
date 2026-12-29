@@ -90,6 +90,7 @@
 #include "../Geoscape/GeoscapeState.h"
 #include "../Savegame/AlienMission.h"
 #include "../Geoscape/ExodusState.h"
+#include "../Geoscape/GeoscapeCraftState.h"
 #include "../Geoscape/SelectDestinationState.h"
 #include "../Geoscape/MonthlyReportState.h"
 #include "../Geoscape/Globe.h"
@@ -2689,7 +2690,16 @@ void geoThink(Game *game, GeoscapeState *gs)
 		return;
 	}
 	// win
-	report("assault_win_craft_stays", hovering && !craft->getMissionComplete() && craft->isOnTrip() && !ufo, d.str());
+	report("assault_win_flies_home", home && !craft->getMissionComplete() && !craft->getLowFuel() && craft->isOnTrip() && !ufo, d.str());
+	const double before = craft->getDistance(craft->getBase());
+	for (int i = 0; i < 60; ++i) craft->think(); // five minutes without an order
+	const double after = craft->getDistance(craft->getBase());
+	report("assault_win_nears_base", after < before && craft->getDestination() == (Target*)craft->getBase(), "five minutes without an order: " + std::to_string(before) + " -> " + std::to_string(after) + " from the base");
+	{
+		GeoscapeCraftState window(craft, gs->getGlobe(), nullptr, false);
+		for (int i = 0; i < 40; ++i) { SDL_Delay(10); window.State::think(); }
+		stateShot(game, &window, "assault_redirect");
+	}
 	auto want = runner.assaultCraftBefore;
 	want["STR_GRENADE"] -= 1;
 	auto now = itemCounts(craft->getItems());
@@ -2892,8 +2902,8 @@ void makeTerrorSave(Game *game)
 
 /// craftStaysAfterMission (-fireAssault): a new game, the Skyranger with 4 soldiers landed next to a landed small scout
 /// in Britain, a second landed UFO ~90 km away. The battle ends at once with everyone aboard (assaultEndBattle), the
-/// debriefing is clicked through and geoThink checks the craft. Variants: win (option on: the craft hovers with the
-/// gear that came back and its wounded, flies on to the second UFO, then home where it is restocked), abort (option
+/// debriefing is clicked through and geoThink checks the craft. Variants: win (option on: the craft heads home with the
+/// gear that came back and its wounded, is redirected to the second UFO, then home where it is restocked), abort (option
 /// on: a retreat sends it home, no redirect), stock (option off: home, restocked at once, UFO takes off in 5 s).
 void startAssault(Game *game)
 {
@@ -3459,7 +3469,8 @@ void marsRuins(Game *game)
 	save->removeDiscoveredResearch(finalSite);
 	craft->setDestination(ruins.front());
 	const auto before = itemCounts(base->getStorageItems());
-	gs->captureRuin(ruins.front(), craft);
+	gs->captureRuin(ruins.front());
+	const bool turnsHome = craft->getDestination() == base && !craft->getMissionComplete();
 	std::ostringstream got;
 	bool weapon = false;
 	for (const auto &type : mod->getItemsList())
@@ -3470,8 +3481,8 @@ void marsRuins(Game *game)
 		weapon |= mod->getItem(type, true)->getBattleType() == BT_FIREARM;
 	}
 	report("mars_ruins_captured", emptyRuins(save, false).size() == 7 && !save->getSavedBattle() && owned(game, "STR_ALIEN_ALLOYS") >= 30 && weapon
-		&& owned(game, "STR_MARTIAN_GLYPH_TABLET") == 1 && !known() && save->isExodusRuinEntered(),
-		"no battle; loot:" + got.str() + " Cydonia known: " + (known() ? "yes" : "no"));
+		&& owned(game, "STR_MARTIAN_GLYPH_TABLET") == 1 && !known() && save->isExodusRuinEntered() && turnsHome,
+		std::string("no battle; the craft heads home, free to be redirected: ") + (turnsHome ? "yes" : "no") + "; loot:" + got.str() + " Cydonia known: " + (known() ? "yes" : "no"));
 	clearOwned(game, "STR_MARTIAN_GLYPH_TABLET");
 	for (auto *t : *base->getTransfers()) delete t;
 	base->getTransfers()->clear();

@@ -1432,7 +1432,7 @@ void GeoscapeState::time5Seconds()
 				}
 				else if (m != 0 && m->isEmptyRuin() && xcraft->getNumTotalUnits() > 0 && xcraft->getRules()->getAllowLanding() && !suppressLanding)
 				{
-					captureRuin(m, xcraft);
+					captureRuin(m);
 				}
 				else if (m != 0 && isShielded(m, xcraft))
 				{
@@ -1578,7 +1578,7 @@ bool DetectXCOMBase::operator()(const Ufo *ufo) const
  * Exodus: a craft with a crew has reached a ruin without aliens: it is theirs, without a battle. What is there goes
  * to the base (the capture event's items).
  */
-void GeoscapeState::captureRuin(MissionSite *ruin, Craft *craft)
+void GeoscapeState::captureRuin(MissionSite *ruin)
 {
 	SavedGame *save = _game->getSavedGame();
 	timerReset();
@@ -1587,11 +1587,7 @@ void GeoscapeState::captureRuin(MissionSite *ruin, Craft *craft)
 	popup(new GeoscapeEventState(*_game->getMod()->getEvent(_game->getMod()->getExodus()->getRuinCaptureEvent(), true)));
 	auto *sites = save->getMissionSites();
 	sites->erase(std::find(sites->begin(), sites->end(), ruin));
-	delete ruin; // every craft on its way there turns home
-	if (Options::craftStaysAfterMission)
-	{
-		craft->setDestination(0);
-	}
+	delete ruin; // every craft on its way there turns home, this one too; it can be redirected
 }
 
 /**
