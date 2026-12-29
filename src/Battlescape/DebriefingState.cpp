@@ -916,10 +916,9 @@ void DebriefingState::btnOkClick(Action *)
 					soldier->setCraftAndMoveEquipment(nullptr, _base, _game->getSavedGame()->getMonthsPassed() == -1);
 				}
 			}
-			// craftStaysAfterMission: a craft with nobody left aboard flies home after all
+			// craftStaysAfterMission: a craft with nobody left aboard can't be redirected
 			if (_stayingCraft && _stayingCraft->getNumTotalUnits() == 0)
 			{
-				_stayingCraft->returnToBase();
 				_stayingCraft->setMissionComplete(true);
 			}
 
@@ -1142,15 +1141,14 @@ void DebriefingState::prepareDebriefing()
 					craft->startTrip();
 					_trip = true;
 				}
+				craft->returnToBase();
 				if (Options::craftStaysAfterMission && !aborted)
 				{
-					craft->setDestination(nullptr); // won: hover over the site, ready for the next target; btnOkClick sends it home if nobody is aboard
-					_stayingCraft = craft;
+					_stayingCraft = craft; // won: on its way home it can be sent to the next target, unless nobody is aboard (btnOkClick)
 				}
 				else
 				{
-					craft->returnToBase(); // a retreat ends the trip
-					craft->setMissionComplete(true);
+					craft->setMissionComplete(true); // no redirecting: a retreat ends the trip
 				}
 				craft->setInBattlescape(false);
 				for (auto* follower : craft->getCraftFollowers())

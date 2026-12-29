@@ -99,7 +99,7 @@ public:
 	/// Trigger whenever 10 minutes pass.
 	void time10Minutes();
 	/// Exodus: a craft takes a ruin without aliens.
-	void captureRuin(MissionSite *ruin, Craft *craft);
+	void captureRuin(MissionSite *ruin);
 	/// Exodus: is this the final mission's place, and its key not researched yet?
 	bool isShielded(MissionSite *site, Craft *craft);
 	/// Exodus: the pyramid is found.

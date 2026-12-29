@@ -68,7 +68,7 @@ private:
 	Region *_region;
 	Country *_country;
 	Base *_base;
-	Craft *_stayingCraft; // craftStaysAfterMission: the craft left hovering over the mission site
+	Craft *_stayingCraft; // craftStaysAfterMission: the craft that can fly on to another mission
 	bool _trip = false, _tripCounting = false; // craftStaysAfterMission: a trip of chained missions; counting XCOM gear
 	std::map<const RuleItem*, int> _tripStored, _tripRounds;
 	std::vector<DebriefingStat*> _stats;
