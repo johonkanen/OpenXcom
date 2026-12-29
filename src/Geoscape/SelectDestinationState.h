@@ -84,6 +84,10 @@ public:
 	void btnCancelClick(Action *action);
 	/// Handler for clicking the Cydonia mission button.
 	void btnCydoniaClick(Action *action);
+	/// Can the exodus (see RuleExodus) be launched with this craft?
+	bool canStartExodus() const;
+	/// Handler for clicking the exodus button, which takes the Cydonia button's place.
+	void btnExodusClick(Action *action);
 	/// Let the state know the window has been resized.
 	void resize(int &dX, int &dY) override;
 

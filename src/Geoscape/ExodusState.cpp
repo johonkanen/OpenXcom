@@ -58,15 +58,17 @@ namespace OpenXcom
  * Creates the exodus screen.
  * @param mode BEGIN (the exodus research is done), WARNING (Earth falls soon) or FALLEN (game lost).
  * @param days Days Earth holds out (BEGIN) or has left (WARNING).
+ * @param canCancel Is there a button to stay for now?
  */
-ExodusState::ExodusState(Mode mode, int days) : _mode(mode), _days(days)
+ExodusState::ExodusState(Mode mode, int days, bool canCancel) : _mode(mode), _days(days)
 {
 	_screen = false;
 
 	_window = new Window(this, 256, 176, 32, 12, POPUP_BOTH);
 	_txtTitle = new Text(236, 32, 42, 23);
 	_txtMessage = new Text(236, 96, 42, 58);
-	_btnOk = new TextButton(160, 18, 80, 158);
+	_btnOk = canCancel ? new TextButton(110, 18, 44, 158) : new TextButton(160, 18, 80, 158);
+	_btnCancel = new TextButton(110, 18, 166, 158);
 
 	setInterface("geoscapeEvent");
 
@@ -74,6 +76,7 @@ ExodusState::ExodusState(Mode mode, int days) : _mode(mode), _days(days)
 	add(_txtTitle, "text1", "geoscapeEvent");
 	add(_txtMessage, "text2", "geoscapeEvent");
 	add(_btnOk, "button", "geoscapeEvent");
+	add(_btnCancel, "button", "geoscapeEvent");
 
 	centerAllSurfaces();
 
@@ -96,6 +99,19 @@ ExodusState::ExodusState(Mode mode, int days) : _mode(mode), _days(days)
 	_btnOk->setText(tr(button[mode]));
 	_btnOk->onMouseClick((ActionHandler)&ExodusState::btnOkClick);
 	_btnOk->onKeyboardPress((ActionHandler)&ExodusState::btnOkClick, Options::keyOk);
+
+	_btnCancel->setText(tr("STR_CANCEL_UC"));
+	_btnCancel->setVisible(canCancel);
+	if (canCancel)
+	{
+		_btnCancel->onMouseClick((ActionHandler)&ExodusState::btnCancelClick);
+		_btnCancel->onKeyboardPress((ActionHandler)&ExodusState::btnCancelClick, Options::keyCancel);
+	}
+}
+
+void ExodusState::btnCancelClick(Action *)
+{
+	_game->popState();
 }
 
 void ExodusState::think()

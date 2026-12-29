@@ -3065,7 +3065,8 @@ void GeoscapeState::time1Day()
 		SavedGame *save = _game->getSavedGame();
 		if (!save->isOnExodusWorld())
 		{
-			if (!_exodusOffered && !exodus->getResearch().empty() && save->isResearched(mod->getResearch(exodus->getResearch(), true)))
+			// with needsSpacecraft the player launches it, see SelectDestinationState
+			if (!_exodusOffered && !exodus->needsSpacecraft() && !exodus->getResearch().empty() && save->isResearched(mod->getResearch(exodus->getResearch(), true)))
 			{
 				_exodusOffered = true;
 				popup(new ExodusState(ExodusState::BEGIN, ExodusState::earthDays(save, exodus)));
