@@ -130,7 +130,7 @@ Uint32 nowMs()
 	return (Uint32)duration_cast<milliseconds>(steady_clock::now() - start).count();
 }
 
-enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, PumpWait, Look, Turns, AssaultBattle, AssaultGeo, AssaultLand, AssaultHome, MarsBattle, MarsGeo, MarsShot, MarsWait, Done };
+enum class Phase { Off, Static, WalkStart, WalkWait, CyberStart, CyberWait, Show, PumpWait, RegentWait, Look, Turns, AssaultBattle, AssaultGeo, AssaultLand, AssaultHome, MarsBattle, MarsGeo, MarsShot, MarsWait, Done };
 
 struct Runner
 {
@@ -158,6 +158,10 @@ struct Runner
 	int turnsPlayed = 0;
 	Uint32 turnsStart = 0;
 	bool touch = false;        // -fireGuardians touch: only a Tentaculat against the squad
+	bool regentShot = false;    // -fireGuardians more2: as more, with the Regent out of its robe
+	bool regentTest = false;    // -fireGuardians regent: the Regent's two fights
+	int regentCase = 0, regentStep = 0;
+	Position regentPos;
 	bool grasp = false;         // -fireGuardians grasp: a Grasper and a soldier on every side of it
 	bool moreGuardians = false; // -fireGuardians more: the aliens from other mods instead
 	bool guardians = false;    // -fireGuardians 1 with -fireLook: also line up the Mars guardians and their corpses
@@ -2783,7 +2787,9 @@ bool requested()
 		{
 			runner.guardians = true;
 			runner.touch = args[i + 1] == "touch";
-			runner.moreGuardians = args[i + 1] == "more";
+			runner.moreGuardians = args[i + 1].rfind("more", 0) == 0;
+			runner.regentShot = args[i + 1] == "more2";
+			runner.regentTest = args[i + 1] == "regent";
 			runner.grasp = args[i + 1] == "grasp";
 		}
 		if (args[i] == "-fireShade")
@@ -3906,13 +3912,13 @@ void marsGuardians(SavedBattleGame *save, bool vault)
 		sprites &= set && set->getFrame(0);
 	}
 	const bool ok = vault
-		? n["STR_REGENT_RULER"] == 1 && n["STR_SENTINEL_TERRORIST"] == 2 && n["STR_BIODRONE_TERRORIST"] >= 1 && n["STR_TENTACULAT_TERRORIST"] >= 1 && n["STR_AQUATOID_SEER"] == 2 && n["STR_AQUATOID_SOLDIER"] >= 5
+		? n["STR_REGENT_ROBED"] == 1 && n["STR_SENTINEL_TERRORIST"] == 2 && n["STR_BIODRONE_TERRORIST"] >= 1 && n["STR_TENTACULAT_TERRORIST"] >= 1 && n["STR_AQUATOID_SEER"] == 2 && n["STR_AQUATOID_SOLDIER"] >= 5
 		: n["STR_TRISCENE_TERRORIST"] == 1 && n["STR_SCORPOID_GUARD"] >= 3 && n["STR_TASOTH_HIGH_GUARD"] == 2 && n["STR_TASOTH_SOLDIER"] >= 5 && n["STR_GRASPER_TERRORIST"] >= 6;
 	if (vault)
 	{
 		Position ruler(-1, -1, -1), key(-1, -1, -1);
 		int fromSoldiers = 1000;
-		for (auto *u : *save->getUnits()) if (u->getType() == "STR_REGENT_RULER") ruler = u->getPosition();
+		for (auto *u : *save->getUnits()) if (u->getType() == "STR_REGENT_ROBED") ruler = u->getPosition();
 		for (auto *i : *save->getItems()) if (i->getRules()->getType() == "STR_MARTIAN_KEYSTONE" && i->getTile()) key = i->getTile()->getPosition();
 		for (auto *u : *save->getUnits()) if (u->getOriginalFaction() == FACTION_PLAYER && !u->isOut()) fromSoldiers = std::min(fromSoldiers, Position::distance2d(u->getPosition(), key));
 		report("mars_keystone_near_ruler", key.x >= 0 && ruler.x >= 0 && Position::distance2d(ruler, key) <= 8, "ruler at " + str(ruler) + ", keystone at " + str(key) + ", "
@@ -3968,6 +3974,62 @@ void testGrasper(BattlescapeState *bs, SavedBattleGame *save)
 	report("grasper", strikes == 8 && reactions == 8 && distant == 0 && farReactions == 0 && stays == 16, "a soldier next to it, behind its back: struck from " + std::to_string(strikes) + " of 8 sides in its turn, "
 		+ std::to_string(reactions) + " in reaction; two tiles away " + std::to_string(distant) + " and " + std::to_string(farReactions) + "; tried to move " + std::to_string(16 - stays) + " times");
 	report("grasper_not_counted", bs->getBattleGame()->tallyUnits().liveAliens == 0, "aliens left to kill with only a Grasper alive: " + std::to_string(bs->getBattleGame()->tallyUnits().liveAliens));
+}
+
+/// The Regent falls twice: shot, stunned or blown up in its robe it steps out of it as another unit on the same tile, alive,
+/// unhurt and armed; the battle goes on until that one is down too, leaving one body.
+bool regentThink(BattlescapeState *bs)
+{
+	SavedBattleGame *save = bs->getGame()->getSavedGame()->getSavedBattle();
+	BattlescapeGame *bg = bs->getBattleGame();
+	if (bg->isBusy() || !bg->getStates().empty()) return false;
+	const char *names[] = { "shot", "stunned", "blown_up" };
+	const ItemDamageType types[] = { DT_AP, DT_STUN, DT_HE };
+	const std::string name = names[runner.regentCase];
+	const RuleDamageType *type = save->getMod()->getDamageType(types[runner.regentCase]);
+	auto find = [&](const std::string &t) { BattleUnit *f = nullptr; for (auto *u : *save->getUnits()) if (u->getType() == t && !u->isOut()) f = u; return f; };
+	auto bodies = [&]() { int n = 0; for (auto *i : *save->getItems()) n += i->getRules()->getType() == "STR_REGENT_CORPSE" && i->getTile(); return n; };
+	auto hit = [&](BattleUnit *u)
+	{
+		// far more than it takes
+		u->damage(Position(0, 0, 0), 1000, type, save, BattleActionAttack{ });
+		bg->checkForCasualties(type, BattleActionAttack{ }, false, false);
+	};
+	if (runner.regentStep == 0)
+	{
+		Position c;
+		if (!forceOpenArea(save, 5, 5, c)) { report("regent", false, "no open area"); return true; }
+		runner.regentPos = c + Position(2, 2, 0);
+		hit(spawn(save, "STR_REGENT_ROBED", FACTION_HOSTILE, runner.regentPos));
+		runner.regentStep = 1;
+		return false;
+	}
+	if (runner.regentStep == 1)
+	{
+		BattleUnit *second = find("STR_REGENT_RULER");
+		const BattleItem *weapon = second ? second->getMainHandWeapon(false) : nullptr;
+		const bool ok = second && !find("STR_REGENT_ROBED") && second->getPosition() == runner.regentPos && second->getFaction() == FACTION_HOSTILE
+			&& second->getHealth() == second->getBaseStats()->health && second->getStunlevel() == 0 && weapon && weapon->getRules()->getType() == "REGENT_WEAPON"
+			&& bodies() == 0 && bg->tallyUnits().liveAliens == 1;
+		report("regent_" + name + "_steps_out", ok, second ? "second form at " + str(second->getPosition()) + " (fell at " + str(runner.regentPos) + "), health " + std::to_string(second->getHealth()) + " of "
+			+ std::to_string(second->getBaseStats()->health) + ", weapon " + (weapon ? weapon->getRules()->getType() : "none") + ", bodies " + std::to_string(bodies()) + ", aliens left " + std::to_string(bg->tallyUnits().liveAliens) : "no second form");
+		if (!second) return true;
+		hit(second);
+		runner.regentStep = 2;
+		return false;
+	}
+	BattleUnit *last = nullptr;
+	for (auto *u : *save->getUnits()) if (u->getType() == "STR_REGENT_RULER") last = u;
+	const bool stunned = types[runner.regentCase] == DT_STUN;
+	report("regent_" + name + "_second_falls", !find("STR_REGENT_RULER") && !find("STR_REGENT_ROBED") && bodies() == 1 && bg->tallyUnits().liveAliens == 0
+		&& last->getStatus() == (stunned ? STATUS_UNCONSCIOUS : STATUS_DEAD), std::string(last->getStatus() == STATUS_UNCONSCIOUS ? "unconscious" : "dead") + ", bodies "
+		+ std::to_string(bodies()) + ", aliens left " + std::to_string(bg->tallyUnits().liveAliens));
+	std::vector<BattleItem*> gone;
+	for (auto *i : *save->getItems()) if (i->getRules()->getType() == "STR_REGENT_CORPSE") gone.push_back(i);
+	for (auto *i : gone) save->removeItem(i);
+	if (stunned) last->instaKill();
+	runner.regentStep = 0;
+	return ++runner.regentCase == 3;
 }
 
 /// Graspers grow in place of objects, on tiles of their own, and don't count among the aliens left to kill.
@@ -4261,6 +4323,12 @@ void think(BattlescapeState *bs)
 				report("look_aliens", armed || runner.missionType.rfind("STR_MARS_", 0) != 0, countsText(n) + (armed ? "" : " (some unarmed)"));
 			}
 			Position c;
+			if (runner.regentTest)
+			{
+				for (auto *u : *save->getUnits()) if (u->getFaction() == FACTION_HOSTILE && !u->isOut()) u->instaKill();
+				runner.phase = Phase::RegentWait;
+				break;
+			}
 			if (runner.grasp)
 			{
 				testGrasper(bs, save);
@@ -4272,7 +4340,7 @@ void think(BattlescapeState *bs)
 				int i = 0;
 				bool whole = true;
 				std::string blank;
-				for (const char *type : { "STR_REGENT_RULER", "STR_CALCIUM_MAN_SOLDIER", "STR_ETHEREAL_GRAND_MASTER", "STR_GRASPER_TERRORIST", "STR_ETHEREAL_LEGATE", "STR_MARS_CRAWLER_TERRORIST" })
+				for (const char *type : { runner.regentShot ? "STR_REGENT_RULER" : "STR_REGENT_ROBED", "STR_CALCIUM_MAN_SOLDIER", "STR_ETHEREAL_GRAND_MASTER", "STR_GRASPER_TERRORIST", "STR_ETHEREAL_LEGATE", "STR_MARS_CRAWLER_TERRORIST" })
 				{
 					BattleUnit *u = spawn(save, type, FACTION_HOSTILE, c + Position(1 + 2 * i, 1, 0));
 					u->setDirection(3);
@@ -4572,6 +4640,9 @@ void think(BattlescapeState *bs)
 		bs->getBattleGame()->requestEndTurn(false);
 		break;
 	}
+	case Phase::RegentWait:
+		if (regentThink(bs)) finish(bs);
+		break;
 	case Phase::PumpWait:
 		if (checkPump(bs)) finish(bs);
 		break;

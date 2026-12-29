@@ -132,6 +132,9 @@ EOF
       # the rooted Grasper: strikes on every side, only next to it, and need not be killed
       run -fireUfo none -fireLook MARS_CRYPT -fireMission STR_MARS_PYRAMID_P2 -fireGuardians grasp -fireSeed 4 -fireTest "$U/grasper.jsonl"
       outs+=("$U/grasper.jsonl")
+      # the Ethereal Regent's two fights: shot, stunned and blown up
+      run -fireUfo none -fireLook MARS_CRYPT -fireMission STR_MARS_PYRAMID_P2 -fireGuardians regent -fireSeed 4 -fireTest "$U/regent.jsonl"
+      outs+=("$U/regent.jsonl")
     fi
   fi
 
