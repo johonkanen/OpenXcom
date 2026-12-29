@@ -47,6 +47,7 @@
 #include "../Mod/Armor.h"
 #include "../Mod/ArticleDefinition.h"
 #include "../Ufopaedia/ArticleStateTFTD.h"
+#include "../Ufopaedia/ArticleStateText.h"
 #include "../Mod/MapData.h"
 #include "../Mod/MapDataSet.h"
 #include "../Mod/RuleSoldier.h"
@@ -89,6 +90,7 @@
 #include "../Geoscape/GeoscapeState.h"
 #include "../Savegame/AlienMission.h"
 #include "../Geoscape/ExodusState.h"
+#include "../Geoscape/SelectDestinationState.h"
 #include "../Geoscape/MonthlyReportState.h"
 #include "../Geoscape/Globe.h"
 #include "../Mod/RuleExodus.h"
@@ -2545,6 +2547,15 @@ void marsTextsFit(Game *game)
 			}
 		}
 	}
+	if (auto *exodus = dynamic_cast<ArticleDefinitionText*>(game->getMod()->getUfopaediaArticle("STR_MARS_EXODUS", true)))
+	{
+		++articles;
+		const int tall = height(296, game->getLanguage()->getString(exodus->getTextForPage(0)));
+		if (tall > 150) tooLong += " STR_MARS_EXODUS " + std::to_string(tall);
+		ArticleStateText page(exodus, shown);
+		if (runner.marsShots) stateShot(game, &page, "article_STR_MARS_EXODUS");
+	}
+	else tooLong += " STR_MARS_EXODUS (missing)";
 	report("mars_articles_fit", tooLong.empty(), std::to_string(articles) + " articles about the aliens, too long or without a picture:" + (tooLong.empty() ? " none" : tooLong));
 	if (runner.marsShots)
 	{
@@ -3168,6 +3179,10 @@ void startMars(Game *game)
 	project->setAssigned(4);
 	base->setScientists(base->getScientists() - 4);
 	base->addResearch(project);
+	// the exodus needs a spacecraft, as Cydonia does
+	Craft *avenger = new Craft(mod->getCraft("STR_AVENGER", true), second, save->getId("STR_AVENGER"));
+	avenger->setFuel(avenger->getFuelMax());
+	second->getCrafts()->push_back(avenger);
 	int soldiers = 0, crafts = 0, scientists = 0, engineers = 0;
 	std::map<std::string, int> items;
 	for (auto *b : *save->getBases())
@@ -3190,10 +3205,31 @@ void startMars(Game *game)
 	runner.beforeExodus.funding = funding;
 	runner.beforeExodus.polygons = earthPolygons;
 	runner.beforeExodus.bases = bases;
+	auto canStart = [&](Craft *c) { SelectDestinationState s({ c }, gs->getGlobe()); return s.canStartExodus(); };
+	const bool tooEarly = canStart(avenger);
+	gs->dropPopups();
 	research(game, "STR_MARS_EXODUS");
+	gs->time1Day(); // the day ends: the research alone starts nothing
+	const size_t popups = gs->dropPopups();
+	avenger->setFuel(avenger->getFuelMax() / 2);
+	const bool halfEmpty = canStart(avenger);
+	avenger->setFuel(avenger->getFuelMax());
+	const bool other = canStart(runner.assaultCraft), ready = canStart(avenger);
+	report("mars_exodus_needs_spacecraft", mod->getExodus()->needsSpacecraft() && !tooEarly && popups == 0 && !halfEmpty && !other && ready && !save->isOnExodusWorld(),
+		std::string("button to Mars: Avenger before the research ") + (tooEarly ? "yes" : "no") + ", after it with half its fuel " + (halfEmpty ? "yes" : "no")
+		+ ", with full fuel " + (ready ? "yes" : "no") + ", " + runner.assaultCraft->getRules()->getType() + " " + (other ? "yes" : "no") + "; popups at the end of the day " + std::to_string(popups));
 	runner.beforeExodus.days = ExodusState::earthDays(save, mod->getExodus());
+	{
+		SelectDestinationState select({ avenger }, gs->getGlobe());
+		stateShot(game, &select, "exodus_button");
+		ExodusState launch(ExodusState::BEGIN, runner.beforeExodus.days, true);
+		for (int i = 0; runner.marsShots && i < 40; ++i) { SDL_Delay(15); launch.State::think(); } // the window opens
+		stateShot(game, &launch, "exodus_launch");
+	}
 	runner.phase = Phase::MarsWait;
-	gs->time1Day(); // the day ends: the geoscape offers the exodus (exodusShown, BEGIN)
+	SelectDestinationState *select = new SelectDestinationState({ avenger }, gs->getGlobe());
+	game->pushState(select);
+	select->btnExodusClick(nullptr); // its popup launches (exodusShown, BEGIN)
 }
 
 /// The exodus was launched from its popup: everything is on Mars, the base waits for its site.
@@ -3207,7 +3243,7 @@ void marsExodusDone(Game *game, int offeredDays)
 	const auto &items = b.items;
 	const int64_t funding = b.funding;
 	const size_t earthPolygons = b.polygons, bases = b.bases;
-	report("mars_exodus_offered", offeredDays == expectDays, "the exodus research done, the day ends: the exodus popup offers it, Earth holding "
+	report("mars_exodus_offered", offeredDays == expectDays, "the button on the Avenger's destination screen: the exodus popup offers it, Earth holding "
 		+ std::to_string(offeredDays) + " days");
 	Base *mars = save->getBases()->front();
 	auto marsItems = itemCounts(mars->getStorageItems());
